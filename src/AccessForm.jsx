@@ -24,6 +24,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
   const [error, setError] = useState("");
   const [visible, setVisible] = useState(false);
   const [needsConfirmation, setNeedsConfirmation] = useState(false);
+  const [showConfirmationSteps, setShowConfirmationSteps] = useState(false);
   const [captchaToken, setCaptchaToken] = useState("");
   const [captchaError, setCaptchaError] = useState("");
   const [captchaRevision, setCaptchaRevision] = useState(0);
@@ -52,6 +53,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
     setError("");
     setMessage("");
     setNeedsConfirmation(false);
+    setShowConfirmationSteps(false);
     try {
       let result;
       if (newPassword && password !== values.get("confirmation"))
@@ -68,7 +70,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
         });
         if (result.error) throw result.error;
         if (result.data.session) location.hash = "/mi-espacio";
-        else setMessage("Si el registro se puede completar, recibirás un correo para confirmar tu cuenta. Revisá también spam.");
+        else { setMessage("Si el registro se puede completar, recibirás un correo para confirmar tu cuenta. Revisá también spam."); setShowConfirmationSteps(true); }
       } else if (mode === "reset") {
         result = await backend.auth.resetPasswordForEmail(email, { redirectTo: authRedirect(), ...securityOptions });
         if (result.error) throw result.error;
@@ -171,6 +173,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
         )}
         {import.meta.env.DEV && !siteKey && mode !== "password" && <p className="auth-private">Desarrollo: falta configurar VITE_TURNSTILE_SITE_KEY para mostrar la verificación humana.</p>}
         <p className="auth-message" role="status">{message}</p>
+        {showConfirmationSteps && <div className="confirmation-next"><strong>Para continuar</strong><ol><li>Abrí tu correo y buscá el mensaje de confirmación.</li><li>Entrá desde su enlace y volvé a Arte en Línea.</li><li>Ingresá a Mi espacio para preparar tu perfil.</li></ol><a className="small-button" href="#/ingresar">Ir a ingresar</a></div>}
         <button className="button auth-submit" disabled={busy || unavailable || (captchaRequired && !captchaToken)}>{unavailable ? "Conexión pendiente" : busy ? "Procesando…" : captchaRequired && !captchaToken ? "Completá la verificación" : action}</button>
       </form>
       {mode !== "password" && (

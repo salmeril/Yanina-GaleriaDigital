@@ -1,12 +1,10 @@
-# Galería colectiva · Perfiles y obras v0.5.0
+# Arte en Línea · Primera apertura v0.6.0
 
-React + Vite para trabajar en VS Code. La publicación final está prevista en DonWeb, con Netlify como adelanto de revisión.
+Galería colectiva React + Vite. En esta etapa se prueba en Netlify con Supabase para cuentas, perfiles, imágenes y obras. La migración a infraestructura paga se planifica después del piloto.
 
-Esta versión integra Supabase para registro por correo, acceso, recuperación de contraseña, perfiles y obras persistentes. Cada artista administra su propia sala. El catálogo público muestra los trabajos publicados por perfiles visibles.
+Leé **PRUEBA-PILOTO-v6.md** para instalar, probar y darle administración a Yanina sin quitar el acceso de Lucas. Si la base ya está en v5, esta versión no requiere cambiar las tablas.
 
-Leé **PERFILES-Y-OBRAS-v5.md** para instalar esta versión conservando tu `.env.local`, actualizar Supabase y probar los perfiles y las obras.
-
-Esta versión agrega enlaces públicos del artista, perfil compartible, seguimiento de estados e historial de revisión. La carga de obras adapta sus campos al formato físico, digital o musical, admite cinco imágenes adicionales y ofrece una vista previa. El catálogo y la administración muestran la misma ficha. Los planes comerciales se dejan para el final.
+Incluye nueva identidad, logo transparente, guía Cómo participar, ayuda tras el registro, avisos de guardado, prevención de doble envío y diagnóstico de estructura en Administración. Las ventas y los planes continúan pendientes. La selección de demostración está oculta por defecto.
 
 ## Empezar
 
@@ -46,7 +44,7 @@ El menú muestra Ingresar y Crear cuenta. Sin las dos variables de conexión la 
 
 ## Identidad y alcance
 
-El nombre Galería colectiva es provisional. El sello circular se muestra desde una referencia anterior de Yanina en `public/marca/referencia-yanina.png`. Queda pendiente reemplazarlo por el archivo original del logo. Los colores se adaptaron visualmente de esas referencias.
+La marca es Arte en Línea. El símbolo está en `public/marca/arte-en-linea.png`; el nombre se muestra como texto adaptable. La referencia histórica de Yanina se conserva como material previo y no se usa como logo de la marca.
 
 Los registros nuevos empiezan con participación pendiente. Un administrador habilita al artista, revisa sus obras y aprueba su publicación o solicita cambios. Leé **ADMIN-Y-PLANES.md** para asignar el primer administrador y probar el circuito. El carrito, los pagos, los envíos y la entrega de archivos vendidos todavía están en desarrollo.
 

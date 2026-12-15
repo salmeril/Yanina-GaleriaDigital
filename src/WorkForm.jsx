@@ -3,6 +3,7 @@ import { saveWork, friendlyError, validateFile } from "./backend";
 import { createId } from "./ids";
 import { workTypes, formatPrice } from "./data";
 import PriceEstimator from "./PriceEstimator";
+import useUnsavedChanges, { confirmDiscard } from "./useUnsavedChanges";
 import { collectWorkFields, availabilityLabels, framingLabels, deliveryLabels } from "./work-details";
 import { WorkFacts, WorkMedia } from "./WorkPresentation";
 
@@ -26,6 +27,10 @@ function ExtraImage({ item, index, disabled, onAlt, onRemove }) {
 export default function WorkForm({ userId, previous, onSaved, onCancel, onBusy }) {
   const formRef = useRef(null);
   const previewRef = useRef(null);
+  const feedbackRef = useRef(null);
+  const draftId = useRef(previous?.id || null);
+  const inFlight = useRef(false);
+  const [dirty, setDirty] = useState(false);
   const fileSequence = useRef(0);
   const [type, setType] = useState(previous?.type || "fisica");
   const [price, setPrice] = useState(previous?.price ?? "");
@@ -40,14 +45,19 @@ export default function WorkForm({ userId, previous, onSaved, onCancel, onBusy }
   const audioUrl = useFileUrl(audio);
   const extraUrls = useRef([]);
   useEffect(() => () => extraUrls.current.forEach(url => URL.revokeObjectURL(url)), []);
+  useEffect(() => {
+    if (error) { feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); feedbackRef.current?.focus({ preventScroll: true }); }
+  }, [error]);
+  useUnsavedChanges(dirty);
   function closePreview() { setPreview(null); }
+  function changed() { setDirty(true); closePreview(); }
   function choose(event, kind) {
     const file = event.target.files?.[0];
     try {
       validateFile(file, kind);
       if (kind === "cover") setCover(file || null);
       else { setAudio(file || null); setRemoveAudio(false); }
-      setError(""); closePreview();
+      setError(""); changed();
     } catch (failure) { event.target.value = ""; if (kind === "cover") setCover(null); else setAudio(null); setError(friendlyError(failure)); }
   }
   function addImages(event) {
@@ -57,7 +67,7 @@ export default function WorkForm({ userId, previous, onSaved, onCancel, onBusy }
       if (gallery.length + files.length > 5) throw new Error("Podés agregar hasta cinco imágenes además de la portada.");
       files.forEach(file => validateFile(file, "cover"));
       setGallery(current => [...current, ...files.map(file => ({ file, alt: "", key: `new-${++fileSequence.current}` }))]);
-      setError(""); closePreview();
+      setError(""); changed();
     } catch (failure) { setError(friendlyError(failure)); }
   }
   function values() {
@@ -84,17 +94,21 @@ export default function WorkForm({ userId, previous, onSaved, onCancel, onBusy }
   }
   async function submit(event) {
     event.preventDefault();
+    if (inFlight.current) return;
+    inFlight.current = true;
     try {
       const fields = values();
       setBusy(true); onBusy(true); setError("");
-      await saveWork(userId, { ...previous, id: previous?.id || createId() }, fields, cover, audio, gallery, removeAudio);
+      draftId.current ||= createId();
+      await saveWork(userId, { ...previous, id: draftId.current }, fields, cover, audio, gallery, removeAudio);
+      setDirty(false);
       await onSaved();
     } catch (failure) { setError(friendlyError(failure)); }
-    finally { setBusy(false); onBusy(false); }
+    finally { inFlight.current = false; setBusy(false); onBusy(false); }
   }
   return <>
-    <PriceEstimator currentPrice={price} onApply={value => { setPrice(value); closePreview(); }} />
-    <form ref={formRef} className="creator-form" onSubmit={submit} onChange={closePreview}>
+    <PriceEstimator currentPrice={price} onApply={value => { setPrice(value); changed(); }} />
+    <form ref={formRef} className="creator-form" onSubmit={submit} onChange={changed}>
       <fieldset className="auth-fields" disabled={busy}>
         <label>Título<input name="title" required maxLength="100" defaultValue={previous?.title} /></label>
         <div className="form-row">
@@ -123,14 +137,15 @@ export default function WorkForm({ userId, previous, onSaved, onCancel, onBusy }
         {previous?.cover_path && <small>Si no elegís otra portada, se conserva la actual.</small>}
         <label>Descripción visual de la portada<input name="alt" maxLength="250" defaultValue={previous?.alt} required={Boolean(cover || previous?.cover_path)} /></label>
         <fieldset className="work-specific"><legend>Más miradas de tu obra</legend><p className="auth-private">Hasta cinco imágenes adicionales. Se muestran en el orden de esta lista, después de la portada.</p>
-          {gallery.map((item, index) => <ExtraImage key={item.key} item={item} index={index} disabled={busy} onAlt={alt => { setGallery(current => current.map(old => old.key === item.key ? { ...old, alt } : old)); closePreview(); }} onRemove={() => { setGallery(current => current.filter(old => old.key !== item.key)); closePreview(); }} />)}
+          {gallery.map((item, index) => <ExtraImage key={item.key} item={item} index={index} disabled={busy} onAlt={alt => { setGallery(current => current.map(old => old.key === item.key ? { ...old, alt } : old)); changed(); }} onRemove={() => { setGallery(current => current.filter(old => old.key !== item.key)); changed(); }} />)}
           <label>Agregar imágenes · hasta 5 MB cada una<input type="file" multiple accept="image/jpeg,image/png,image/webp" disabled={gallery.length >= 5} onChange={addImages} /></label>
         </fieldset>
         <label>Audio de muestra opcional · MP3, WAV u OGG, hasta 10 MB<input name="audio" type="file" accept="audio/mpeg,audio/wav,audio/x-wav,audio/ogg" onChange={event => choose(event, "audio")} /></label>
         {previous?.audio_path && !audio && <label className="checkbox-label"><input type="checkbox" checked={removeAudio} onChange={event => setRemoveAudio(event.target.checked)} />Quitar el audio actual al guardar</label>}
         <p className="delivery-note">Cargá material propio o autorizado. Las imágenes y el audio de muestra serán visibles al publicar. Los archivos de entrega privada se incorporarán junto con los pagos.</p>
-        <p className="form-error" role="alert">{error}</p>
-        <div className="account-actions"><button type="button" className="small-button" onClick={showPreview}>Vista previa</button><button className="button">{busy ? "Guardando…" : "Guardar borrador"}</button>{previous && <button type="button" className="small-button" onClick={onCancel}>Cancelar edición</button>}</div>
+        <div ref={feedbackRef} tabIndex="-1">{error && <p className="form-error" role="alert">{error}</p>}</div>
+        {dirty && <p className="auth-private">Tenés cambios sin guardar. Guardá el borrador antes de salir de tu espacio.</p>}
+        <div className="account-actions"><button type="button" className="small-button" onClick={showPreview}>Vista previa</button><button className="button">{busy ? "Guardando…" : "Guardar borrador"}</button>{previous && <button type="button" className="small-button" onClick={() => { if (!dirty || confirmDiscard()) onCancel(); }}>Cancelar edición</button>}</div>
       </fieldset>
     </form>
     {preview && <section className="work-local-preview" ref={previewRef} tabIndex="-1" aria-label="Vista previa de la obra"><p className="eyebrow">Vista previa · sin guardar</p><WorkMedia key={JSON.stringify([preview.image, preview.images])} work={preview} /><h3>{preview.title}</h3><p className="preserve-lines">{preview.details}</p><WorkFacts work={preview} /><strong>{formatPrice(preview.price)} ARS</strong><p className="auth-private">Guardá el borrador y después envialo a revisión desde Tus obras.</p></section>}

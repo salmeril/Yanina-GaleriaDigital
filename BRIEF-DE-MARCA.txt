@@ -1,0 +1,8 @@
+ARTE EN LÍNEA · SÍMBOLO DE LA PRIMERA APERTURA
+
+Archivo integrado: public/marca/arte-en-linea.png
+Modo: generación de imágenes integrada, con fondo transparente.
+El nombre Arte en Línea se compone como texto del sitio junto al símbolo.
+
+Prompt final utilizado:
+Use case: logo-brand. Asset type: original website brand symbol for an Argentine collective art and music gallery named Arte en Línea. Create one polished flat logo symbol ONLY, no lettering or words. A single flowing magenta line becomes an expressive geometric capital A with a sweeping horizontal stroke, and a small warm golden disc at the top right suggests an online connection or rising sun. Clean bold silhouette, contemporary editorial art gallery identity, handmade energy but precise shapes. Colors deep violet #5B316C, vivid magenta #B1016D, warm gold #FAB522. Square composition with tight but comfortable margins, symbol fills most of the canvas. Truly transparent background. No shadows, no mockup, no gradients, no panels, no watermark. Readable as a small navigation icon. Deliver one mark, not a grid of alternatives.

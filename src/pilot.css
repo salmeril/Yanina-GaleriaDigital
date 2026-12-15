@@ -1,0 +1,36 @@
+.brand-artelinea { display: inline-flex; gap: 14px; align-items: center; flex-shrink: 0; text-decoration: none; }
+.brand-artelinea .arte-symbol { width: 62px; height: 62px; object-fit: contain; }
+.brand-artelinea .brand-caption { font-size: 24px; line-height: 1.06; font-weight: 800; letter-spacing: -.8px; color: #1b355a; white-space: nowrap; }
+.brand-artelinea .brand-line { color: #b1016d; }
+.brand-artelinea .brand-caption small { display: block; font-size: 12px; font-weight: 500; letter-spacing: .15px; margin-top: 8px; color: #5b316c; }
+.edition { font-size: 12px; line-height: 1.5; padding-inline: 16px; }
+.header { gap: 24px; }
+.header nav { font-size: 14px; gap: 18px; }
+.pilot-note { background: #f2eaf8; border: 1px solid #ddc8ea; border-left: 4px solid #b1016d; padding: 22px 24px; border-radius: 12px; margin-block: 26px; font-size: 16px; line-height: 1.65; }
+.pilot-note > p { margin-block: 8px; }
+.pilot-note .text-link { display: inline-block; margin-top: 8px; }
+.sale-status { font-size: 14px; color: #5b316c; line-height: 1.5; }
+.help-page { max-width: 1040px; }
+.help-page .lead { max-width: 65ch; }
+.help-page > h2 { font-size: clamp(25px,4vw,38px); margin-block: 56px 24px; }
+.join-steps { list-style: none; display: grid; gap: 16px; padding: 0; margin-block: 32px; counter-reset: join; }
+.join-steps > li { background: #fffcff; border: 1px solid #e5d6eb; border-radius: 16px; padding: 24px; line-height: 1.7; }
+.join-steps strong { display: block; font-size: 20px; margin-bottom: 10px; }
+.join-steps p { font-size: 16px; }
+.join-steps a { display: inline-block; margin-top: 12px; color: #5b316c; text-decoration: underline; text-underline-offset: 4px; font-size: 16px; }
+.file-guide { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 16px; }
+.file-guide > p { border-top: 3px solid #fab522; padding: 18px; background: #fffcff; font-size: 16px; line-height: 1.7; }
+.help-faq details { border-bottom: 1px solid #d9c6e5; padding-block: 20px; font-size: 16px; line-height: 1.7; }
+.help-faq summary { font-weight: 700; cursor: pointer; }
+.help-faq details > p, .help-faq details > ol { margin-top: 12px; }
+.system-status { margin-block: 26px; line-height: 1.65; }
+.system-status > summary { font-size: 20px; font-weight: 700; cursor: pointer; }
+.system-status > p, .system-status > button, .system-status > ul { margin-top: 18px; }
+.system-status ul { padding-left: 22px; }
+.system-status li { margin-block: 12px; }
+.action-feedback:empty { display: none; }
+.save-confirmation { padding: 18px 22px; background: #e8f0fa; border: 1px solid #b9cde8; border-radius: 12px; margin-block: 20px; font-size: 16px; font-weight: 600; }
+.confirmation-next { padding: 20px; background: #f2eaf8; border-radius: 12px; line-height: 1.7; }
+.confirmation-next ol { padding-left: 22px; margin-block: 12px 18px; }
+@media(max-width:1000px) { .header { justify-content: space-between; } .header nav { gap: 14px; } }
+@media(max-width:700px) { .brand-artelinea .arte-symbol { width: 49px; height: 49px; } .brand-artelinea .brand-caption { font-size: 23px; } .brand-artelinea .brand-caption small { font-size: 11px; } .file-guide { grid-template-columns: minmax(0,1fr); } .pilot-note { padding: 18px; } .join-steps > li { padding: 20px; } .header { position: relative; top: 0; } }

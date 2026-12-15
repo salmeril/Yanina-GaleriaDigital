@@ -4,7 +4,6 @@ import {
   recoveryLink,
   loadWorkspace,
   saveProfile,
-  saveWork,
   setWorkStatus,
   friendlyError,
 } from "./backend";
@@ -139,7 +138,7 @@ export default function Workspace({
             <li>Reuní tus obras físicas, digitales y composiciones.</li>
             <li>Prepará tus publicaciones y seguí su revisión.</li>
           </ul>
-          <p className="auth-private">Tu cuenta empieza con un perfil privado. La publicación de obras requiere revisión de la galería.</p>
+          <p className="auth-private">Tu cuenta empieza con un perfil privado. La publicación de obras requiere revisión de la galería.</p><a className="text-link" href="#/ayuda">Cómo empezar en Arte en Línea</a>
           <a className="text-link" href="#/galeria">Seguir explorando las obras</a>
         </div>
         <AccessForm key={accessMode} mode={accessMode} />
@@ -196,6 +195,8 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
   const [newKey, setNewKey] = useState(0);
   const [workFilter, setWorkFilter] = useState("todas");
   const editorRef = useRef(null);
+  const feedbackRef = useRef(null);
+  useEffect(() => { if (message || error) { feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); feedbackRef.current?.focus({ preventScroll: true }); } }, [message, error]);
   const request = useRef(0);
   const participationEnabled =
     data?.membership.status === "habilitada" &&
@@ -305,10 +306,11 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
           Cerrar sesión
         </button>
       </div>
-      <p className="form-error" role="alert">
-        {error}
-      </p>
-      <p role="status">{message}</p>
+      <div className="action-feedback" ref={feedbackRef} tabIndex="-1">
+        {error && <p className="form-error" role="alert">{error}</p>}
+        {message && <p className="save-confirmation" role="status">{message}</p>}
+      </div>
+      <div className="pilot-note"><strong>Tu primera obra, paso a paso</strong><p>Completá tu perfil, guardá un borrador y envialo a revisión cuando tu participación esté habilitada.</p><a className="text-link" href="#/ayuda">Ver la guía para artistas</a></div>
       <SellerDetails userId={user.id} />
       <button className="text-button" onClick={refresh} disabled={busy}>
         Actualizar datos del panel

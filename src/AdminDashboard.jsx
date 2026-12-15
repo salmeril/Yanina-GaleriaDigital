@@ -1,3 +1,4 @@
+import SystemStatus from "./SystemStatus";
 import { WorkFacts, WorkMedia } from "./WorkPresentation";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -69,6 +70,7 @@ export default function AdminDashboard({ user, onCatalogChange }) {
           Actualizar panel
         </button>
       </div>
+      <SystemStatus />
       <p className="form-error" role="alert">
         {error}
       </p>
@@ -204,14 +206,7 @@ export default function AdminDashboard({ user, onCatalogChange }) {
               )}
             </>
           )}
-          <aside className="membership-banner">
-            <strong>Próxima etapa · Planes de publicación</strong>
-            <p>
-              La galería tendrá modalidades para artistas que quieran publicar
-              sus obras. Los precios, beneficios, límites y cobros se definirán
-              antes de activarlas.
-            </p>
-          </aside>
+
         </>
       )}
     </section>

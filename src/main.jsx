@@ -19,6 +19,9 @@ import { ProfileLinks, ShareProfile } from "./ProfileLinks";
 import { WorkFacts, WorkMedia } from "./WorkPresentation";
 import { canSelectWork, availabilityLabels } from "./work-details";
 import "./creator.css";
+import "./pilot.css";
+import { brand, selectionDemoEnabled } from "./brand";
+import HelpPage from "./HelpPage";
 
 function ArtworkImage({ artwork, className = "" }) {
   if (artwork.image)
@@ -60,25 +63,10 @@ function ColorMist({ hero = false }) {
 }
 
 function Brand() {
-  return (
-    <a
-      className="brand brand-yanina"
-      href="#/"
-      aria-label="Galería colectiva de Yanina Baldesari, inicio"
-    >
-      <span className="yanina-seal" aria-hidden="true">
-        <img
-          src="/marca/referencia-yanina.png"
-          alt=""
-          width="1080"
-          height="1920"
-        />
-      </span>
-      <span className="brand-caption">
-        Galería colectiva<small>Arte visual · Música · Creación</small>
-      </span>
-    </a>
-  );
+  return <a className="brand brand-artelinea" href="#/" aria-label="Arte en Línea, inicio">
+    <img className="arte-symbol" src="/marca/arte-en-linea.png" alt="" width="64" height="64" />
+    <span className="brand-caption">Arte <span className="brand-line">en Línea</span><small>{brand.tagline}</small></span>
+  </a>;
 }
 
 function App() {
@@ -138,6 +126,7 @@ function App() {
       "/mi-espacio",
       "/admin",
       "/pedido",
+      "/ayuda",
     ].includes(route) || route in accessRoutes || artist;
   const published = artworks.filter((work) => work.status !== "borrador");
   const cartWorks = cart
@@ -154,6 +143,11 @@ function App() {
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
   }, []);
+
+  useEffect(() => {
+    const page = route === "/registro" ? "Crear cuenta" : route === "/ingresar" ? "Ingresar" : route === "/mi-espacio" ? "Mi espacio" : route === "/admin" ? "Administración" : route === "/ayuda" ? "Cómo participar" : artist?.name;
+    document.title = page ? `${page} · ${brand.name}` : `${brand.name} · Galería colectiva`;
+  }, [route, artist?.name]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -186,7 +180,7 @@ function App() {
   }, [selected]);
 
   function addToCart(work) {
-    if (!canSelectWork(work)) return;
+    if (!selectionDemoEnabled || !canSelectWork(work)) return;
     setCart((current) =>
       current.includes(work.id) ? current : [...current, work.id],
     );
@@ -234,9 +228,9 @@ function App() {
               <strong>
                 {formatPrice(work.price)} <small>ARS</small>
               </strong>
-              <button disabled={!canSelectWork(work)} onClick={() => addToCart(work)} className="small-button">
+{selectionDemoEnabled ? (              <button disabled={!canSelectWork(work)} onClick={() => addToCart(work)} className="small-button">
                 {!canSelectWork(work) ? availabilityLabels[work.availability] : cart.includes(work.id) ? "En tu selección ✓" : "Seleccionar +"}
-              </button>
+              </button>) : <span className="sale-status">{!canSelectWork(work) ? availabilityLabels[work.availability] : "Catálogo en apertura"}</span>}
             </div>
           </article>
         ))}
@@ -297,7 +291,7 @@ function App() {
       <ColorMist />
       <div className="edition">
         {backend
-          ? "GALERÍA COLECTIVA · ARTE VISUAL · MÚSICA · ENCUENTROS"
+          ? "ARTE EN LÍNEA · PRIMERA APERTURA PARA ARTISTAS"
           : "ADELANTO DE LA PLATAFORMA · ARTISTAS, OBRAS Y PRECIOS DE EJEMPLO"}
       </div>
       <header className="header wrap">
@@ -305,14 +299,14 @@ function App() {
         <nav aria-label="Principal">
           <a href="#/galeria">Obras</a>
           <a href="#/artistas">Artistas</a>
-          <a href="#/yanina">Yanina</a>
+          <a href="#/ayuda">Cómo participar</a>
           {account.isAdmin && <a href="#/admin">Administración</a>}
-          <a
+          {selectionDemoEnabled && (          <a
             href="#/pedido"
             aria-label={`Selección de prueba, ${cart.length} obras`}
           >
             Selección ({cart.length})
-          </a>
+          </a>)}
           {account.session ? (
             <a className="access-link" href="#/mi-espacio">Mi espacio</a>
           ) : (
@@ -629,8 +623,7 @@ function App() {
               personas.
             </p>
             <p className="demo-note">
-              Presentación provisional para validar con Yanina. El nombre
-              definitivo de la galería está por definir.
+              Arte en Línea nace como un espacio colectivo impulsado por Yanina Baldesari. En esta primera apertura, sus artistas preparan sus perfiles y comparten sus primeras obras.
             </p>
             <a
               className="button"
@@ -653,7 +646,9 @@ function App() {
           />
           </PanelBoundary>
         )}
-        {route === "/pedido" && (
+        {route === "/ayuda" && <HelpPage signedIn={Boolean(account.session)} />}
+        {route === "/pedido" && !selectionDemoEnabled && <section className="section wrap"><p className="eyebrow">Primera apertura</p><h1 className="page-title">El catálogo está <em>creciendo.</em></h1><p className="lead">Las compras todavía no están habilitadas. Podés conocer a sus artistas y descubrir sus obras.</p><a className="button" href="#/galeria">Recorrer las obras</a></section>}
+        {route === "/pedido" && selectionDemoEnabled && (
           <section className="section wrap">
             <p className="eyebrow">Recorrido de compra · Demostración</p>
             <h1 className="page-title">
@@ -743,7 +738,7 @@ function App() {
             )}
           </section>
         )}
-        {!knownRoute && (
+        {!knownRoute && !catalogLoading && !catalogError && (
           <section className="section wrap">
             <h1 className="page-title">Busquemos otro recorrido.</h1>
             <a className="button" href="#/">
@@ -759,7 +754,8 @@ function App() {
         </div>
         <div>
           <a href="#/yanina">Conocé a Yanina </a>
-          <span>Nombre provisional · Galería en desarrollo</span>
+          <a href="#/ayuda">Guía para artistas</a>
+          <span>Arte en Línea · Primera apertura</span>
         </div>
       </footer>
       <div className="developer-credit wrap">
@@ -813,7 +809,7 @@ function App() {
                   {selected.artist_id ? "" : "· Precio de ejemplo"}
                 </p>
               </div>
-              <button
+              {selectionDemoEnabled ? (              <button
                 className="small-button"
                 disabled={!canSelectWork(selected)}
                 onClick={() => addToCart(selected)}
@@ -821,7 +817,7 @@ function App() {
                 {!canSelectWork(selected) ? availabilityLabels[selected.availability] : cart.includes(selected.id)
                   ? "En tu selección ✓"
                   : "Seleccionar +"}
-              </button>
+              </button>) : <p className="sale-status">Ventas todavía no habilitadas</p>}
             </div>
             <p className="demo-note">
               {selected.type === "fisica"

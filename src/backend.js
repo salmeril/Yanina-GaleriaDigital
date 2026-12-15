@@ -171,7 +171,9 @@ export async function saveProfile(profile, fields, avatarFile, removeAvatar = fa
 }
 
 export function validateFile(file, kind) {
-  if (!file?.size) return;
+  if (!file) return;
+  if (!file.size && !file.name) return;
+  if (!file.size) throw new Error("El archivo está vacío. Elegí otro archivo.");
   const types =
     kind === "cover"
       ? ["image/jpeg", "image/png", "image/webp"]
@@ -291,7 +293,7 @@ export async function setWorkStatus(work, status) {
 }
 
 export function friendlyError(error) {
-  if (["PGRST204", "42703"].includes(error?.code)) return "Falta actualizar la base de datos. Ejecutá supabase/schema.sql en el SQL Editor y volvé a cargar el panel.";
+  if (["PGRST204", "42703", "42P01", "PGRST205", "PGRST202"].includes(error?.code)) return `El servicio necesita una actualización para completar esta acción. Avisale al equipo de Arte en Línea (código ${error.code}).`;
   if (error?.code === "captcha_failed" || error?.message?.toLowerCase().includes("captcha"))
     return "No pudimos validar la verificación humana. Actualizá la página y completala de nuevo.";
   if (error?.code === "email_address_not_authorized" || error?.message?.includes("Email address not authorized"))
@@ -302,8 +304,10 @@ export function friendlyError(error) {
     return "Elegí una contraseña más segura, con letras, números y símbolos.";
   if (error?.code === "signup_disabled")
     return "El registro de nuevas cuentas está pausado. Contactá a la galería.";
+  if (Number(error?.status) >= 500 || Number(error?.statusCode) >= 500)
+    return "El servicio no está disponible por el momento. Puede estar reactivándose. Esperá unos minutos y volvé a intentar; conservá abierta esta pestaña si estabas editando.";
   if (error?.message === "Failed to fetch" || error?.message === "fetch failed")
-    return "No pudimos conectarnos al servicio de cuentas. Revisá tu conexión y volvé a intentar.";
+    return "No pudimos conectarnos al servicio. Revisá tu conexión; si el proyecto se está reactivando, esperá unos minutos antes de volver a intentar.";
   if (error?.code === "23505")
     return "Este registro ya se guardó. Actualizá el panel para verlo.";
   if (error?.code === "42501")
@@ -314,6 +318,7 @@ export function friendlyError(error) {
     return "Confirmá tu correo desde el enlace que recibiste antes de entrar.";
   if (error?.status === 429)
     return "Se hicieron varios intentos. Esperá un momento antes de volver a probar.";
+  if (/^[0-9A-Z]{5}$/.test(String(error?.code || ""))) return `No pudimos completar la operación. Conservá tus cambios y avisale al equipo (código ${error.code}).`;
   return (
     error?.message || "No pudimos completar la operación. Volvé a intentar."
   );
