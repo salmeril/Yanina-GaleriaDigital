@@ -12,6 +12,7 @@ export default function SystemStatus() {
       ["Ficha de obras", () => backend.from("gallery_works").select("id,gallery_images,year,dimensions,framing,delivery,file_format,resolution,license,deliverables,duration_seconds,availability").limit(0)],
       ["Participantes y revisión", () => backend.from("gallery_memberships").select("artist_id,status").limit(0)],
     ];
+    queries.push(["Solicitudes de artista · versión 0.8", () => backend.from("gallery_memberships").select("requested_at").limit(0)]);
     const results = await Promise.all(queries.map(async ([label, run]) => {
       try { const result = await run(); if (result.error) throw result.error; return { label, ok: true }; }
       catch (error) { return { label, ok: false, message: friendlyError(error) }; }

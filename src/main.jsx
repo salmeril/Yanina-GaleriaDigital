@@ -19,10 +19,12 @@ import { Avatar } from "./Avatar";
 import "./accounts.css";
 import { ProfileLinks, ShareProfile } from "./ProfileLinks";
 import { WorkFacts, WorkMedia } from "./WorkPresentation";
-import { canSelectWork, availabilityLabels } from "./work-details";
+import useCollection from "./useCollection";
+import { WorkActions, Follow, Favorites, Cart, CollectionNote } from "./CollectionViews";
+import "./collections.css";
 import "./creator.css";
 import "./pilot.css";
-import { brand, selectionDemoEnabled } from "./brand";
+import { brand } from "./brand";
 import HelpPage from "./HelpPage";
 
 function ArtworkImage({ artwork, className = "" }) {
@@ -118,12 +120,11 @@ function App() {
       window.removeEventListener("focus", refreshCatalog);
     };
   }, [refreshCatalog, account.session?.user.id]);
-  const [cart, setCart] = useState([]);
+  const list = useCollection(account);
+  const ready = !catalogError && (!catalogLoading || artworks.length>0);
   const [selection, setSelection] = useState(null);
   const sharedId = route.match(/^\/obras\/([a-z0-9-]+)$/i)?.[1];
   const worksPage = route === "/galeria" || Boolean(sharedId);
-  const [notice, setNotice] = useState("");
-  const [reviewed, setReviewed] = useState(false);
   const dialogRef = useRef(null);
   const mainRef = useRef(null);
   const firstRoute = useRef(true);
@@ -151,12 +152,6 @@ function App() {
       setRoute("/galeria");
     }
   }
-  const cartWorks = cart
-    .map((id) => artworks.find((work) => work.id === id))
-    .filter(work => work && canSelectWork(work));
-  const subtotal = cartWorks.reduce((sum, work) => sum + work.price, 0);
-  const hasPhysical = cartWorks.some((work) => work.type === "fisica");
-
   useEffect(() => {
     const navigate = () => {
       setRoute(location.hash.startsWith("#/") ? location.hash.slice(1) : "/");
@@ -167,7 +162,7 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const page = route === "/registro" ? "Crear cuenta" : route === "/ingresar" ? "Ingresar" : route === "/mi-espacio" ? "Mi espacio" : route === "/admin" ? "Administración" : route === "/ayuda" ? "Cómo participar" : artist?.name;
+    const page = route === "/favoritos" ? "Mis favoritos" : route === "/pedido" ? "Carrito" : route === "/registro" ? "Crear cuenta" : route === "/ingresar" ? "Ingresar" : route === "/mi-espacio" ? "Mi espacio" : route === "/admin" ? "Administración" : route === "/ayuda" ? "Cómo participar" : artist?.name;
     document.title = page ? `${page} · ${brand.name}` : `${brand.name} · Galería colectiva`;
   }, [route, artist?.name]);
 
@@ -201,15 +196,6 @@ function App() {
       if (!dialogRef.current?.open) dialogRef.current?.showModal();
     } else if (dialogRef.current?.open) dialogRef.current.close();
   }, [selected]);
-
-  function addToCart(work) {
-    if (!selectionDemoEnabled || !canSelectWork(work)) return;
-    setCart((current) =>
-      current.includes(work.id) ? current : [...current, work.id],
-    );
-    setReviewed(false);
-    setNotice(`“${work.title}” está en tu selección de prueba.`);
-  }
 
   function gallery(items) {
     if (!items.length) return <p className="empty-state">{catalogLoading ? "Cargando obras…" : "Todavía no hay obras publicadas para este recorrido."}</p>;
@@ -251,10 +237,8 @@ function App() {
               <strong>
                 {formatPrice(work.price)} <small>ARS</small>
               </strong>
-{selectionDemoEnabled ? (              <button disabled={!canSelectWork(work)} onClick={() => addToCart(work)} className="small-button">
-                {!canSelectWork(work) ? availabilityLabels[work.availability] : cart.includes(work.id) ? "En tu selección ✓" : "Seleccionar +"}
-              </button>) : <span className="sale-status">{!canSelectWork(work) ? availabilityLabels[work.availability] : "Catálogo en apertura"}</span>}
             </div>
+            <WorkActions work={work} list={list}/>
           </article>
         ))}
       </div>
@@ -314,7 +298,7 @@ function App() {
       <ColorMist />
       <div className="edition">
         {backend
-          ? "ARTE EN LÍNEA · PRIMERA APERTURA PARA ARTISTAS"
+          ? "ARTE EN LÍNEA · BETA · COMPRAS DE PRUEBA SIN CARGOS"
           : "ADELANTO DE LA PLATAFORMA · ARTISTAS, OBRAS Y PRECIOS DE EJEMPLO"}
       </div>
       <header className="header wrap">
@@ -324,12 +308,8 @@ function App() {
           <a href="#/artistas">Artistas</a>
           <a href="#/ayuda">Cómo participar</a>
           {account.isAdmin && <a href="#/admin">Administración</a>}
-          {selectionDemoEnabled && (          <a
-            href="#/pedido"
-            aria-label={`Selección de prueba, ${cart.length} obras`}
-          >
-            Selección ({cart.length})
-          </a>)}
+          <a href="#/favoritos" aria-current={route==="/favoritos"?"page":undefined}>Favoritos</a>
+          <a href="#/pedido" aria-current={route==="/pedido"?"page":undefined}>Carrito ({list.cart.length})</a>
           {account.session ? (
             <a className="access-link" href="#/mi-espacio">Mi espacio</a>
           ) : (
@@ -340,10 +320,8 @@ function App() {
           )}
         </nav>
       </header>
-      <div className="status-notice wrap" role="status">
-        {notice}
-      </div>
       <main id="contenido" ref={mainRef} tabIndex="-1">
+        {list.error && !selected && !["/pedido","/favoritos","/mi-espacio"].includes(route) && <div className="wrap"><CollectionNote list={list}/></div>}
         {catalogLoading && (
           <p className="wrap delivery-note" role="status">
             Actualizando la galería…
@@ -595,6 +573,7 @@ function App() {
             <SearchBox label="Buscar por obra, técnica o artista" query={query} onQuery={setQuery}
               sort={sort} onSort={setSort} count={results.length}
               onReset={query || filter !== "todas" || sort !== "recent" ? resetSearch : null} />
+            <p className="list-note">Guardá tus favoritas o probá el carrito. Todavía no se realizan cobros ni reservas.</p>
             {sharedId && !selected && !catalogLoading && !catalogError && <div className="pilot-note" role="status">
               Esta obra ya no está disponible. <a className="text-link" href="#/galeria">Ver el catálogo</a>
             </div>}
@@ -627,6 +606,7 @@ function App() {
                 <h1 className="page-title">{artist.name}</h1>
                 <p className="lead preserve-lines">{artist.bio}</p>
                 <ProfileLinks profile={artist} />
+                <Follow artist={artist} list={list}/>
                 <ShareProfile id={artist.id} />
               </div>
             </div>
@@ -669,6 +649,7 @@ function App() {
           <PanelBoundary key={`${route}-${account.session?.user.id || "visitor"}`}>
           <Workspace
             account={account}
+            list={list}
             onCatalogChange={refreshCatalog}
             adminOnly={route === "/admin"}
             accessMode={accessRoutes[route] || "login"}
@@ -677,97 +658,8 @@ function App() {
           </PanelBoundary>
         )}
         {route === "/ayuda" && <HelpPage signedIn={Boolean(account.session)} />}
-        {route === "/pedido" && !selectionDemoEnabled && <section className="section wrap"><p className="eyebrow">Primera apertura</p><h1 className="page-title">El catálogo está <em>creciendo.</em></h1><p className="lead">Las compras todavía no están habilitadas. Podés conocer a sus artistas y descubrir sus obras.</p><a className="button" href="#/galeria">Recorrer las obras</a></section>}
-        {route === "/pedido" && selectionDemoEnabled && (
-          <section className="section wrap">
-            <p className="eyebrow">Recorrido de compra · Demostración</p>
-            <h1 className="page-title">
-              Tu <em>selección.</em>
-            </h1>
-            <p className="demo-note">
-              Podés probar la selección y revisar los formatos de entrega. Los
-              pagos y la compra real están pendientes de integrar.
-            </p>
-            {cartWorks.length ? (
-              <div className="checkout-grid">
-                <div>
-                  {cartWorks.map((work) => (
-                    <article className="order-item" key={work.id}>
-                      <ArtworkImage artwork={work} />
-                      <div>
-                        <h3>{work.title}</h3>
-                        <p>
-                          {
-                            artists.find(
-                              (person) => person.id === work.artistId,
-                            )?.name
-                          }
-                        </p>
-                        <p>{formatPrice(work.price)} ARS</p>
-                        <small>
-                          {work.type === "fisica"
-                            ? "Obra física · Requiere envío o retiro"
-                            : "Entrega digital · Acceso privado después del pago"}
-                        </small>
-                        <button
-                          className="text-button"
-                          onClick={() => {
-                            setCart((current) =>
-                              current.filter((id) => id !== work.id),
-                            );
-                            setReviewed(false);
-                          }}
-                        >
-                          Quitar
-                        </button>
-                      </div>
-                    </article>
-                  ))}
-                </div>
-                <aside className="order-summary">
-                  <h2>Resumen</h2>
-                  <p className="summary-line">
-                    <span>Subtotal de obras</span>
-                    <strong>{formatPrice(subtotal)} ARS</strong>
-                  </p>
-                  {hasPhysical && (
-                    <p className="delivery-note">
-                      Envío físico pendiente de cotización según destino,
-                      embalaje y características de cada obra.
-                    </p>
-                  )}
-                  {cartWorks.some((work) => work.type !== "fisica") && (
-                    <p className="delivery-note">
-                      Los archivos digitales necesitarán entrega protegida y una
-                      licencia de uso definida por cada autor.
-                    </p>
-                  )}
-                  <p className="delivery-note">
-                    Precios de demostración. Las condiciones de venta y los
-                    costos adicionales se definirán antes de cobrar.
-                  </p>
-                  <button className="button" onClick={() => setReviewed(true)}>
-                    Revisar pedido de ejemplo
-                  </button>
-                  {reviewed && (
-                    <p role="status" className="demo-note">
-                      Revisaste una selección de {cart.length} obra(s). El
-                      siguiente paso será conectar el pago y confirmar la
-                      entrega. Este adelanto no genera pedidos ni reservas.
-                    </p>
-                  )}
-                </aside>
-              </div>
-            ) : (
-              <div className="empty-state">
-                <p>Todavía no seleccionaste obras.</p>
-                <a className="button" href="#/galeria">
-                  Explorá el catálogo
-                </a>
-              </div>
-            )}
-          </section>
-        )}
+        {route === "/favoritos" && <Favorites list={list} works={published} ready={ready} artists={artists} gallery={gallery} artistCards={artistCards}/>}
+        {route === "/pedido" && <Cart list={list} works={published} artists={artists} ready={ready} Image={ArtworkImage}/>}
         {!knownRoute && !catalogLoading && !catalogError && (
           <section className="section wrap">
             <h1 className="page-title">Busquemos otro recorrido.</h1>
@@ -840,15 +732,7 @@ function App() {
                   {selected.artist_id ? "" : "· Precio de ejemplo"}
                 </p>
               </div>
-              {selectionDemoEnabled ? (              <button
-                className="small-button"
-                disabled={!canSelectWork(selected)}
-                onClick={() => addToCart(selected)}
-              >
-                {!canSelectWork(selected) ? availabilityLabels[selected.availability] : cart.includes(selected.id)
-                  ? "En tu selección ✓"
-                  : "Seleccionar +"}
-              </button>) : <p className="sale-status">Ventas todavía no habilitadas</p>}
+              <WorkActions work={selected} list={list} detail/>
             </div>
             <p className="demo-note">
               {selected.type === "fisica"

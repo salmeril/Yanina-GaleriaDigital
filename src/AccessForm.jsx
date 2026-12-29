@@ -12,7 +12,7 @@ export const accessRoutes = {
 
 const copy = {
   login: ["Qué bueno verte de nuevo.", "Ingresá para continuar con tu espacio.", "Ingresar"],
-  signup: ["Creá tu cuenta.", "Empezá a preparar tu sala en la galería.", "Crear cuenta"],
+  signup: ["Creá tu cuenta.", "Guardá obras, seguí artistas y prepará tu colección.", "Crear cuenta"],
   reset: ["Recuperá tu acceso.", "Te enviaremos un enlace para elegir una nueva contraseña.", "Enviar enlace"],
   resend: ["Confirmá tu correo.", "Pedí un nuevo enlace de confirmación para tu cuenta.", "Reenviar confirmación"],
   password: ["Elegí una nueva contraseña.", "Usá una contraseña propia para esta cuenta.", "Guardar contraseña"],
@@ -60,7 +60,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
         throw new Error("Las contraseñas no coinciden.");
       if (mode === "signup") {
         const name = String(values.get("name") || "").trim();
-        if (!name) throw new Error("Completá tu nombre artístico.");
+        if (!name) throw new Error("Completá tu nombre.");
         const birthDate = validateBirthDate(String(values.get("birth_date") || ""));
         const phone = String(values.get("phone") || "").trim();
         result = await backend.auth.signUp({
@@ -131,7 +131,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
           <legend className="sr-only">Datos de acceso</legend>
           {mode === "signup" && (
             <>
-              <label>Nombre artístico<input name="name" autoComplete="nickname" required maxLength="100" placeholder="Cómo querés presentarte" /></label>
+              <label>Nombre o seudónimo<input name="name" autoComplete="nickname" required maxLength="100" placeholder="Cómo querés presentarte" /></label>
               <label>Fecha de nacimiento<input name="birth_date" type="date" autoComplete="bday" min="1900-01-01" max={todayInput()} required /><small>Es privada. La usamos para calcular tu edad.</small></label>
               <label>Teléfono de contacto · opcional<input name="phone" type="tel" autoComplete="tel" maxLength="30" /><small>Podés completarlo después en tu ficha privada.</small></label>
             </>
@@ -153,7 +153,7 @@ export default function AccessForm({ mode = "login", onPasswordSaved }) {
             <label>Repetí la contraseña<input name="confirmation" type={visible ? "text" : "password"} autoComplete="new-password" required minLength="10" maxLength="128" /></label>
           )}
         </fieldset>
-        {mode === "signup" && <p className="auth-private">Crear una cuenta te permite preparar tu perfil. La administración habilita tu participación y revisa las obras antes de publicarlas.</p>}
+        {mode === "signup" && <p className="auth-private">Tu cuenta empieza como comprador. Para publicar obras, solicitá la habilitación de artista desde Mi espacio.</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
         {needsConfirmation && <a className="text-link" href="#/reenviar-confirmacion">Pedir un nuevo correo de confirmación</a>}
         {captchaRequired && !unavailable && (

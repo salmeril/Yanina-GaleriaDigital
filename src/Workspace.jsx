@@ -1,3 +1,4 @@
+import { CollectionNote } from "./CollectionViews";
 import React, { useEffect, useRef, useState } from "react";
 import {
   backend,
@@ -101,6 +102,7 @@ export function useAccount() {
 
 export default function Workspace({
   account,
+  list,
   onCatalogChange,
   adminOnly = false,
   accessMode = "login",
@@ -132,13 +134,13 @@ export default function Workspace({
     return (
       <section className="section wrap auth-layout">
         <div className="auth-intro">
-          <p className="eyebrow">Artistas y compositores</p>
-          <h1 className="page-title">Un lugar para<br /><em>lo que creás.</em></h1>
-          <p className="lead">Tu perfil, tus obras y nuevas personas para descubrirlas.</p>
+          <p className="eyebrow">Compradores, artistas y compositores</p>
+          <h1 className="page-title">Un lugar para<br /><em>el arte.</em></h1>
+          <p className="lead">Tu colección, tus artistas y tu lugar para crear.</p>
           <ul className="auth-benefits">
-            <li>Presentá tu recorrido y tu identidad artística.</li>
-            <li>Reuní tus obras físicas, digitales y composiciones.</li>
-            <li>Prepará tus publicaciones y seguí su revisión.</li>
+            <li>Guardá obras en favoritos y seguí a sus artistas.</li>
+            <li>Probá el carrito con una selección por artista.</li>
+            <li>Solicitá ser artista para publicar tus obras.</li>
           </ul>
           <p className="auth-private">Tu cuenta empieza con un perfil privado. La publicación de obras requiere revisión de la galería.</p><a className="text-link" href="#/ayuda">Cómo empezar en Arte en Línea</a>
           <a className="text-link" href="#/galeria">Seguir explorando las obras</a>
@@ -180,6 +182,7 @@ export default function Workspace({
   }
   return (
     <ArtistDashboard
+      list={list} isAdmin={account.isAdmin}
       key={account.session.user.id}
       user={account.session.user}
       onCatalogChange={onCatalogChange}
@@ -188,11 +191,12 @@ export default function Workspace({
   );
 }
 
-function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
+function ArtistDashboard({ list, isAdmin, user, onCatalogChange, onPasswordChange }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [prepare, setPrepare] = useState(false);
   const [editing, setEditing] = useState(null);
   const [newKey, setNewKey] = useState(0);
   const [workFilter, setWorkFilter] = useState("todas");
@@ -269,13 +273,31 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
     return () => { active = false; clearInterval(timer); window.removeEventListener("focus", refreshParticipation); };
   }, [user.id]);
 
+  const requested = data?.membership.status === "pendiente" && data.membership.requested_at;
+  const creator = Boolean(prepare || requested || data?.works.length || data?.profile.is_public ||
+    (data && data.membership.status !== "pendiente") || workDirty || workBusy);
+  async function applyForArtist() {
+    if (busy || workBusy || avatarPreparing) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      const { data: row, error } = await backend.rpc("gallery_request_artist",{p_owner:user.id});
+      if (error) throw error;
+      const membership = Array.isArray(row) ? row[0] : row;
+      if (membership?.artist_id !== user.id || !membership.requested_at) throw new Error("Actualizá los datos para comprobar el estado.");
+      setPrepare(true);
+      setData(now=>now.membership.version > membership.version ? now : {...now,membership});
+      setMessage("Solicitud enviada. Mientras la revisamos, podés preparar tu perfil y tus borradores.");
+    } catch (e) { setError(friendlyError(e)); }
+    finally { setBusy(false); }
+  }
+
   async function updateProfile(event) {
     event.preventDefault();
     if (profileFlight.current || avatarPreparing || workBusy) return;
     const values = new FormData(event.currentTarget);
     const name = String(values.get("name")).trim();
     if (!name) {
-      setError("Completá tu nombre artístico.");
+      setError("Completá tu nombre.");
       return;
     }
     profileFlight.current = true;
@@ -358,7 +380,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
     <section className="section wrap">
       <p className="eyebrow">Mi espacio</p>
       <h1 className="page-title">
-        Tu sala, <em>tu recorrido.</em>
+        {creator ? <>Tu sala, <em>tu recorrido.</em></> : <>Tu <em>espacio.</em></>}
       </h1>
       <div className="dashboard-top">
         <p>{user.email}</p>
@@ -377,8 +399,27 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
         {error && <p className="form-error" role="alert">{error}</p>}
         {message && <p className="save-confirmation" role="status">{message}</p>}
       </div>
-      <div className="pilot-note"><strong>Tu primera obra, paso a paso</strong><p>Completá tu perfil, guardá un borrador y envialo a revisión cuando tu participación esté habilitada.</p><a className="text-link" href="#/ayuda">Ver la guía para artistas</a></div>
-      <SellerDetails userId={user.id} />
+      {list && <div className="account-collection">
+        <strong>{participationEnabled ? "Artista y comprador" : "Comprador"}{isAdmin ? " · Administración" : ""}</strong>
+        <div className="collect-actions">
+          <a className="small-button" href="#/favoritos">Favoritos ({list.favorites.length}) · Artistas ({list.following.length})</a>
+          <a className="small-button" href="#/pedido">Carrito ({list.cart.length})</a>
+        </div>
+        <CollectionNote list={list}/>
+      </div>}
+      {data?.membership.status === "pendiente" && <div className="pilot-note">
+        {requested ? <><strong>Solicitud de artista en revisión</strong><p>Te avisamos acá cuando se habilite tu participación.</p></> :
+        <><strong>¿Querés publicar tus obras?</strong>
+          <p>La galería revisa tu solicitud antes de habilitar los envíos de obras.</p>
+          <div className="collect-actions">
+          {"requested_at" in data.membership ? <button className="small-button" disabled={busy || workBusy || avatarPreparing} onClick={applyForArtist}>Solicitar ser artista</button>
+          : <p className="list-note">Las solicitudes desde la web todavía no están activas. Podés pedir la habilitación al equipo de la galería.</p>}
+          {!creator && <button className="text-button" onClick={()=>setPrepare(true)}>Preparar mi perfil artístico</button>}
+          </div>
+        </>}
+        <a className="text-link" href="#/ayuda">Guía para artistas</a>
+      </div>}
+      {creator && <SellerDetails userId={user.id}/>}
       <button className="text-button" onClick={() => {
         if (profileDraft.current && !window.confirm("Actualizar también el perfil descartará los cambios locales si existe una versión más nueva. ¿Continuar?")) return;
         void refresh(true);
@@ -393,6 +434,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
         </p>
       ) : (
         <>
+          {creator && <>
           <div className="membership-banner">
             <strong>
               Participación{" "}
@@ -416,7 +458,8 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
             <div><strong>Tu catálogo</strong><p>{data.works.length ? `${data.works.length} obra(s) cargada(s)` : "Cargá tu primera obra"}</p></div>
             <div><strong>Tu sala pública</strong><p>{data.profile.is_public && participationEnabled ? `${data.works.filter(work => work.status === "publicada").length} obra(s) publicada(s)` : "Requiere perfil público y habilitación"}</p></div>
           </div>
-          <div className="creator-grid">
+          </>}
+          <div className={creator ? "creator-grid" : "buyer-profile"}>
             <form
               className="creator-form account-box"
               onSubmit={updateProfile}
@@ -427,7 +470,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
               <fieldset className="auth-fields" disabled={busy || workBusy}>
               <AvatarPicker profile={data.profile} disabled={busy || workBusy} onFile={file => { avatarFile.current = file; }} onPreparing={setAvatarPreparing} />
               <label>
-                Nombre artístico
+                {creator ? "Nombre artístico" : "Nombre o seudónimo"}
                 <input
                   name="name"
                   required
@@ -435,6 +478,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                   defaultValue={data.profile.name}
                 />
               </label>
+              <div className="artist-fields" hidden={!creator}>
               <label>
                 Disciplina
                 <input
@@ -469,6 +513,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                 participación. Si lo ocultás, tus obras también dejan de
                 aparecer en el catálogo público.
               </p>
+              </div>
               </fieldset>
               {profileDirty && !profileProgress && <p className="auth-private">Tenés cambios en tu perfil. Guardalos antes de salir.</p>}
               <p role="status">{profileProgress}</p>
@@ -481,9 +526,9 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                     Ver mi sala
                   </a>
                 )}
-              <ShareProfile id={user.id} enabled={data.profile.is_public && participationEnabled} />
+              {creator && <ShareProfile id={user.id} enabled={data.profile.is_public && participationEnabled} />}
             </form>
-            <div className="account-box" ref={editorRef} tabIndex="-1">
+            {creator && <div className="account-box" ref={editorRef} tabIndex="-1">
               <h2>{editing ? "Editar obra" : "Cargar una obra"}</h2>
               <WorkForm
                 key={editing?.id || `new-${newKey}`}
@@ -503,10 +548,12 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                 }}
                 onCancel={() => { setWorkDirty(false); setEditing(null); }}
               />
-            </div>
+            </div>}
           </div>
+          {creator && <>
           <div className="room-heading">
             <h2>Tus obras</h2>
+            {list?.mode==="account" && <button type="button" disabled={list.disabled} className="text-button" onClick={list.retry}>Actualizar favoritos</button>}
             <span>{data.works.length} trabajo(s)</span>
           </div>
           <p className="delivery-note">
@@ -525,6 +572,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                   <img className="art-image" src={work.image} alt={work.alt} />
                 )}
                 <h3>{work.title}</h3>
+                {list?.mode==="account" && <p className="favorite-total">Guardada en favoritos por {list.totals[work.id] || 0} {list.totals[work.id]===1?"persona":"personas"}</p>}
                 <p>
                   {formatPrice(work.price)} ARS ·{" "}
                   {
@@ -588,6 +636,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
           {!data.works.length && (
             <p className="empty-state">Todavía no cargaste obras.</p>
           )}
+          </>}
         </>
       )}
     </section>

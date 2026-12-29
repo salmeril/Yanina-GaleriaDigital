@@ -69,7 +69,9 @@ export default function AdminDashboard({ user, onCatalogChange }) {
   const drafts = data?.works.filter(work => ["borrador", "cambios"].includes(work.status)) || [];
   const approved = data?.works.filter(work => work.status === "publicada") || [];
   const byArtist = new Map(data?.profiles.map(profile => [profile.id, profile]));
-  const people = (data?.profiles || []).filter(person => matches(query, person.name, person.email, person.discipline, person.id));
+  const requests = new Set(data?.memberships.filter(m=>m.status==="pendiente" && m.requested_at).map(m=>m.artist_id));
+  const members = tab==="artistas" || tab==="solicitudes";
+  const people = (data?.profiles || []).filter(person => (tab!=="solicitudes" || requests.has(person.id)) && matches(query, person.name, person.email, person.discipline, person.id));
   const selectedWorks = (tab === "borradores" ? drafts : tab === "publicadas" ? approved : pending)
     .filter(work => matches(query, work.title, work.medium, byArtist.get(work.artist_id)?.name));
   return <section className="section wrap">
@@ -82,12 +84,13 @@ export default function AdminDashboard({ user, onCatalogChange }) {
     {refreshError && <p className="form-error" role="alert">{data ? "No se pudo actualizar la lista. Se conserva el último estado disponible. " : ""}{refreshError}</p>}
     {!data ? <p className="empty-state">{refreshing ? "Cargando la administración…" : "Podés reintentar con Actualizar panel."}</p> : <>
       <div className="admin-stats"><div><strong>{data.profiles.length}</strong><span>Participantes</span></div><div><strong>{pending.length}</strong><span>Obras por revisar</span></div><div><strong>{approved.length}</strong><span>Obras aprobadas</span></div></div>
-      <div className="filters" role="group" aria-label="Secciones de administración">{[["revision", `Obras por revisar (${pending.length})`], ["artistas", "Participantes"], ["borradores", `Borradores y cambios (${drafts.length})`], ["publicadas", `Obras aprobadas (${approved.length})`]].map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setQuery(""); }}>{label}</button>)}</div>
-      <SearchBox label={tab === "artistas" ? "Buscar por nombre, correo o disciplina" : "Buscar por obra, técnica o artista"}
+      <div className="filters" role="group" aria-label="Secciones de administración">{[["revision", `Obras por revisar (${pending.length})`], ["solicitudes", "Solicitudes ("+requests.size+")"], ["artistas", "Participantes"], ["borradores", `Borradores y cambios (${drafts.length})`], ["publicadas", `Obras aprobadas (${approved.length})`]].map(([id, label]) => <button key={id} aria-pressed={tab === id} onClick={() => { setTab(id); setQuery(""); }}>{label}</button>)}</div>
+      <SearchBox label={members ? "Buscar por nombre, correo o disciplina" : "Buscar por obra, técnica o artista"}
         query={query} onQuery={setQuery} onReset={query ? () => setQuery("") : null}
-        count={tab === "artistas" ? people.length : selectedWorks.length} />
-      {tab === "artistas" ? <>
+        count={members ? people.length : selectedWorks.length} />
+      {members ? <>
         <p className="delivery-note">Habilitar a una persona le permite enviar obras a revisión. Cada obra se publica después de ser enviada y aprobada.</p>
+        {tab==="solicitudes" && data.memberships.some(m=>!("requested_at" in m)) && <p className="form-error">Para activar las solicitudes, ejecutá supabase/actualizar-v0.8.sql en el SQL Editor de Supabase.</p>}
         {data.contactsWarning && <p className="form-error" role="alert">{data.contactsWarning}</p>}
         {!people.length && <p className="empty-state">No encontramos participantes.</p>}
         <div className="admin-members">{people.map(profile => {
@@ -127,6 +130,7 @@ function MembershipCard({ profile, membership, busy, saving, feedback, onSave })
       }}
     >
       <h2>{profile.name}</h2>
+      {membership.status==="pendiente" && <p className="favorite-total">{membership.requested_at ? "Solicitó ser artista el "+new Date(membership.requested_at).toLocaleDateString("es-AR") : "Comprador · Sin solicitud registrada"}</p>}
       <p>{profile.discipline || "Disciplina pendiente de completar"}</p>
       <div className="participant-contact">{profile.email ? <><a href={`mailto:${encodeURIComponent(profile.email)}`}>{profile.email}</a><small>{profile.email_confirmed ? "Correo confirmado" : "Correo pendiente de confirmación"}</small></> : <p>Correo no disponible en esta consulta.</p>}</div>
       <p className="stored-participation">Estado guardado: <strong>{participationLabels[membership.status]}</strong></p>
