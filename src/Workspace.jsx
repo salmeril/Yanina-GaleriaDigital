@@ -3,6 +3,8 @@ import {
   backend,
   recoveryLink,
   loadWorkspace,
+  hydrateProfiles,
+  loadMembership,
   saveProfile,
   setWorkStatus,
   friendlyError,
@@ -15,6 +17,8 @@ import { ShareProfile } from "./ProfileLinks";
 import AccessForm from "./AccessForm";
 import SellerDetails from "./SellerDetails";
 import AvatarPicker from "./Avatar";
+import { readWithDeadline } from "./admin-requests";
+import useUnsavedChanges, { confirmDiscard } from "./useUnsavedChanges";
 
 export function useAccount() {
   const [session, setSession] = useState(null);
@@ -42,8 +46,7 @@ export function useAccount() {
       if (next && !location.hash.startsWith("#/"))
         location.hash = "/mi-espacio";
     });
-    backend.auth
-      .getSession()
+    readWithDeadline(() => backend.auth.getSession())
       .then(({ data, error: failure }) => {
         if (!active || revision) return;
         if (failure) setError(friendlyError(failure));
@@ -51,7 +54,7 @@ export function useAccount() {
         setLoading(false);
       })
       .catch((failure) => {
-        if (active) {
+        if (active && !revision) {
           setError(friendlyError(failure));
           setLoading(false);
         }
@@ -66,8 +69,7 @@ export function useAccount() {
     setRole(null);
     const userId = session?.user.id;
     if (backend && userId) {
-      backend
-        .rpc("gallery_is_admin")
+      readWithDeadline(() => backend.rpc("gallery_is_admin"))
         .then(({ data, error: failure }) => {
           if (active)
             setRole({
@@ -194,21 +196,49 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
   const [editing, setEditing] = useState(null);
   const [newKey, setNewKey] = useState(0);
   const [workFilter, setWorkFilter] = useState("todas");
+  const avatarFile = useRef(null);
+  const [profileDirty, setProfileDirty] = useState(false);
+  const [workDirty, setWorkDirty] = useState(false);
+  const [workBusy, setWorkBusy] = useState(false);
+  const [pendingPhoto, setPendingPhoto] = useState(null);
+  const [avatarPreparing, setAvatarPreparing] = useState(false);
+  const unsaved = profileDirty || workDirty || avatarPreparing || workBusy || busy;
+  useUnsavedChanges(unsaved);
+  useEffect(() => {
+    if (!pendingPhoto) return;
+    const url = URL.createObjectURL(pendingPhoto.file);
+    setData(current => current?.profile.avatar_path === pendingPhoto.path && !current.profile.avatar_url
+      ? { ...current, profile: { ...current.profile, avatar_url: url } } : current);
+    return () => URL.revokeObjectURL(url);
+  }, [pendingPhoto]);
+  const profileFlight = useRef(false);
+  const [profileProgress, setProfileProgress] = useState("");
   const editorRef = useRef(null);
   const feedbackRef = useRef(null);
   useEffect(() => { if (message || error) { feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); feedbackRef.current?.focus({ preventScroll: true }); } }, [message, error]);
   const request = useRef(0);
+  const profileDraft = useRef(false);
+  profileDraft.current = profileDirty || avatarPreparing;
   const participationEnabled =
     data?.membership.status === "habilitada" &&
     (!data.membership.valid_until ||
       new Date(data.membership.valid_until) > new Date());
 
-  async function refresh() {
+  async function refresh(reloadProfile = false) {
     const revision = ++request.current;
     try {
       const next = await loadWorkspace(user.id);
       if (request.current === revision) {
-        setData(next);
+        if (reloadProfile && next.profile.version > (data?.profile.version || 0)) {
+          setProfileDirty(false);
+          avatarFile.current = null;
+        }
+        setData(current => ({
+          ...next,
+          profile: current && ((!reloadProfile && profileDraft.current) || current.profile.version > next.profile.version)
+            ? current.profile : next.profile,
+          membership: current?.membership?.version > next.membership.version ? current.membership : next.membership,
+        }));
         setError("");
       }
     } catch (failure) {
@@ -221,15 +251,34 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
       request.current += 1;
     };
   }, [user.id]);
+  useEffect(() => {
+    let active = true;
+    let latest = 0;
+    const refreshParticipation = async () => {
+      if (document.visibilityState === "hidden") return;
+      const revision = ++latest;
+      try {
+        const membership = await loadMembership(user.id);
+        if (active && revision === latest) setData(current => current && (!current.membership.version || membership.version >= current.membership.version) ? { ...current, membership } : current);
+      } catch {
+        // Conservar los datos y formularios actuales ante una consulta de fondo fallida.
+      }
+    };
+    window.addEventListener("focus", refreshParticipation);
+    const timer = setInterval(refreshParticipation, 30000);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", refreshParticipation); };
+  }, [user.id]);
 
   async function updateProfile(event) {
     event.preventDefault();
+    if (profileFlight.current || avatarPreparing || workBusy) return;
     const values = new FormData(event.currentTarget);
     const name = String(values.get("name")).trim();
     if (!name) {
       setError("Completá tu nombre artístico.");
       return;
     }
+    profileFlight.current = true;
     setBusy(true);
     setError("");
     setMessage("");
@@ -240,13 +289,27 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
         discipline: String(values.get("discipline")).trim(),
         bio: String(values.get("bio")).trim(),
         is_public: values.has("is_public"),
-      }, values.get("avatar"), values.has("remove_avatar"));
+      }, avatarFile.current, values.has("remove_avatar"), setProfileProgress);
+      request.current++;
+      const photo = avatarFile.current;
+      avatarFile.current = null;
+      setProfileDirty(false);
+      if (photo || !profile.avatar_path)
+        setPendingPhoto(photo && profile.avatar_path ? { file: photo, path: profile.avatar_path } : null);
       setData((current) => ({ ...current, profile }));
-      setMessage("Tu perfil quedó guardado.");
+      setMessage(photo ? "Tu foto y tu perfil quedaron guardados." : "Tu perfil quedó guardado.");
+      if (photo && profile.avatar_path) {
+        void hydrateProfiles([profile]).then(([updated]) => {
+          if (!updated?.avatar_url) return;
+          setData(current => current?.profile.version === updated.version
+            ? { ...current, profile: updated } : current);
+        });
+      }
       onCatalogChange();
     } catch (failure) {
       setError(friendlyError(failure));
     } finally {
+      profileFlight.current = false; setProfileProgress("");
       setBusy(false);
     }
   }
@@ -259,13 +322,16 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
       const status = ["publicada", "revision"].includes(work.status)
         ? "borrador"
         : "revision";
-      await setWorkStatus(work, status);
+      const changed = await setWorkStatus(work, status);
+      setData(current => ({ ...current, works: current.works.map(item =>
+        item.id === changed.id ? { ...item, ...changed } : item) }));
+      setWorkFilter("todas");
       setMessage(
         status === "revision"
           ? "La obra se envió a revisión."
           : "La obra volvió a borrador.",
       );
-      await refresh();
+      void refresh();
       onCatalogChange();
     } catch (failure) {
       setError(friendlyError(failure));
@@ -275,6 +341,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
   }
 
   async function logout() {
+    if (unsaved && !confirmDiscard()) return;
     setBusy(true);
     setError("");
     try {
@@ -297,12 +364,12 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
         <p>{user.email}</p>
         <button
           className="text-button"
-          onClick={onPasswordChange}
-          disabled={busy}
+          onClick={() => { if (!unsaved || confirmDiscard()) onPasswordChange(); }}
+          disabled={busy || workBusy}
         >
           Cambiar contraseña
         </button>
-        <button className="small-button" onClick={logout} disabled={busy}>
+        <button className="small-button" onClick={logout} disabled={busy || workBusy}>
           Cerrar sesión
         </button>
       </div>
@@ -312,7 +379,10 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
       </div>
       <div className="pilot-note"><strong>Tu primera obra, paso a paso</strong><p>Completá tu perfil, guardá un borrador y envialo a revisión cuando tu participación esté habilitada.</p><a className="text-link" href="#/ayuda">Ver la guía para artistas</a></div>
       <SellerDetails userId={user.id} />
-      <button className="text-button" onClick={refresh} disabled={busy}>
+      <button className="text-button" onClick={() => {
+        if (profileDraft.current && !window.confirm("Actualizar también el perfil descartará los cambios locales si existe una versión más nueva. ¿Continuar?")) return;
+        void refresh(true);
+      }} disabled={busy || workBusy || avatarPreparing}>
         Actualizar datos del panel
       </button>
       {!data ? (
@@ -350,10 +420,12 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
             <form
               className="creator-form account-box"
               onSubmit={updateProfile}
+              onChange={() => setProfileDirty(true)}
               key={`${user.id}-${data.profile.version}`}
             >
               <h2>Tu perfil</h2>
-              <AvatarPicker profile={data.profile} disabled={busy} />
+              <fieldset className="auth-fields" disabled={busy || workBusy}>
+              <AvatarPicker profile={data.profile} disabled={busy || workBusy} onFile={file => { avatarFile.current = file; }} onPreparing={setAvatarPreparing} />
               <label>
                 Nombre artístico
                 <input
@@ -397,8 +469,11 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                 participación. Si lo ocultás, tus obras también dejan de
                 aparecer en el catálogo público.
               </p>
-              <button className="button" disabled={busy}>
-                Guardar perfil
+              </fieldset>
+              {profileDirty && !profileProgress && <p className="auth-private">Tenés cambios en tu perfil. Guardalos antes de salir.</p>}
+              <p role="status">{profileProgress}</p>
+              <button className="button" disabled={busy || workBusy || avatarPreparing}>
+                {avatarPreparing ? "Preparando foto…" : profileProgress || "Guardar perfil"}
               </button>
               {data.profile.is_public &&
                 participationEnabled && (
@@ -414,15 +489,19 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                 key={editing?.id || `new-${newKey}`}
                 userId={user.id}
                 previous={editing}
-                onBusy={setBusy}
-                onSaved={async () => {
+                onBusy={setWorkBusy}
+                locked={busy}
+                onDirty={setWorkDirty}
+                onSaved={saved => {
+                  setData(current => ({ ...current, works: [saved, ...current.works.filter(work => work.id !== saved.id)] }));
                   setEditing(null);
+                  setWorkDirty(false); setWorkFilter("todas"); setError("");
                   setNewKey((current) => current + 1);
-                  setMessage("La obra quedó guardada.");
-                  await refresh();
+                  setMessage("Guardamos «" + saved.title + "» como borrador. Para publicarla, enviala a revisión desde Tus obras.");
+                  void refresh();
                   onCatalogChange();
                 }}
-                onCancel={() => setEditing(null)}
+                onCancel={() => { setWorkDirty(false); setEditing(null); }}
               />
             </div>
           </div>
@@ -469,11 +548,15 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                   </p>
                 )}
                 {data.reviews.filter(review => review.work_id === work.id).length > 0 && <details className="review-history"><summary>Historial de revisión</summary><ul>{data.reviews.filter(review => review.work_id === work.id).map(review => <li key={review.id}><strong>{review.decision === "publicada" ? "Aprobada" : "Cambios solicitados"}</strong> · {new Date(review.created_at).toLocaleDateString("es-AR")}<p>{review.note || "Sin observaciones."}</p></li>)}</ul></details>}
+                {!["publicada", "revision"].includes(work.status) && <p className="delivery-note">{!participationEnabled ? "Tu cuenta debe estar habilitada para enviar esta obra. Si el equipo ya lo hizo, usá Actualizar datos del panel." : !data.profile.is_public ? "Para enviar esta obra, activá y guardá Mostrar mi perfil en el directorio público." : !work.cover_path ? "Agregá y guardá una portada para enviar esta obra a revisión." : "La obra está guardada como borrador. Presioná Enviar a revisión para que el equipo pueda aprobarla."}</p>}
+                {editing?.id === work.id && <p className="delivery-note">Terminá o cancelá la edición antes de cambiar el estado.</p>}
                 <div className="account-actions">
                   <button
                     className="small-button"
-                    disabled={busy}
+                    disabled={busy || workBusy}
                     onClick={() => {
+                      if (work.id !== editing?.id && workDirty && !confirmDiscard()) return;
+                      if (work.id !== editing?.id) setWorkDirty(false);
                       setEditing(work);
                       setError("");
                       editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -485,7 +568,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                   <button
                     className="small-button"
                     disabled={
-                      busy ||
+                      busy || workBusy || editing?.id === work.id ||
                       (!["publicada", "revision"].includes(work.status) &&
                         (!data.profile.is_public ||
                           !work.cover_path ||

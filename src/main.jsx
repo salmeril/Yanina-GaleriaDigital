@@ -1,3 +1,5 @@
+import SearchBox from "./SearchBox";
+import { discover, matches } from "./discovery";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import {
@@ -24,11 +26,15 @@ import { brand, selectionDemoEnabled } from "./brand";
 import HelpPage from "./HelpPage";
 
 function ArtworkImage({ artwork, className = "" }) {
+  const [failed, setFailed] = useState("");
+  if (artwork.artist_id && (!artwork.image || failed === artwork.image))
+    return <div className={`art-image media-unavailable ${className}`}>Portada temporalmente no disponible</div>;
   if (artwork.image)
     return (
       <img
         className={`art-image ${className}`}
         src={artwork.image}
+        onError={() => setFailed(artwork.image)}
         alt={artwork.alt}
         loading="lazy"
       />
@@ -74,6 +80,9 @@ function App() {
     location.hash.startsWith("#/") ? location.hash.slice(1) : "/",
   );
   const [filter, setFilter] = useState("todas");
+  const [query, setQuery] = useState("");
+  const [artistQuery, setArtistQuery] = useState("");
+  const [sort, setSort] = useState("recent");
   const [artworks, setArtworks] = useState(backend ? [] : initialArtworks);
   const [artists, setArtists] = useState(backend ? [] : initialArtists);
   const [catalogError, setCatalogError] = useState("");
@@ -110,7 +119,9 @@ function App() {
     };
   }, [refreshCatalog, account.session?.user.id]);
   const [cart, setCart] = useState([]);
-  const [selected, setSelected] = useState(null);
+  const [selection, setSelection] = useState(null);
+  const sharedId = route.match(/^\/obras\/([a-z0-9-]+)$/i)?.[1];
+  const worksPage = route === "/galeria" || Boolean(sharedId);
   const [notice, setNotice] = useState("");
   const [reviewed, setReviewed] = useState(false);
   const dialogRef = useRef(null);
@@ -127,8 +138,19 @@ function App() {
       "/admin",
       "/pedido",
       "/ayuda",
-    ].includes(route) || route in accessRoutes || artist;
-  const published = artworks.filter((work) => work.status !== "borrador");
+    ].includes(route) || worksPage || route in accessRoutes || artist;
+  const published = backend ? artworks.filter(work => work.status === "publicada") : artworks;
+  const selected = published.find(work => work.id === (selection || sharedId));
+  const results = discover(published, artists, {query, type:filter, sort});
+  const people = artists.filter(person => matches(artistQuery, person.name, person.discipline, person.public_location));
+  function resetSearch() { setQuery(""); setSort("recent"); setFilter("todas"); }
+  function closeWork() {
+    setSelection(null);
+    if (location.hash.startsWith("#/obras/")) {
+      history.replaceState(history.state, "", "#/galeria");
+      setRoute("/galeria");
+    }
+  }
   const cartWorks = cart
     .map((id) => artworks.find((work) => work.id === id))
     .filter(work => work && canSelectWork(work));
@@ -138,7 +160,7 @@ function App() {
   useEffect(() => {
     const navigate = () => {
       setRoute(location.hash.startsWith("#/") ? location.hash.slice(1) : "/");
-      setSelected(null);
+      setSelection(null);
     };
     window.addEventListener("hashchange", navigate);
     return () => window.removeEventListener("hashchange", navigate);
@@ -172,11 +194,12 @@ function App() {
       observer.observe(element);
     });
     return () => observer.disconnect();
-  }, [route, filter, artworks]);
+  }, [route, filter, artworks, artists, query, artistQuery, sort]);
 
   useEffect(() => {
-    if (selected) dialogRef.current?.showModal();
-    else dialogRef.current?.close();
+    if (selected) {
+      if (!dialogRef.current?.open) dialogRef.current?.showModal();
+    } else if (dialogRef.current?.open) dialogRef.current.close();
   }, [selected]);
 
   function addToCart(work) {
@@ -196,7 +219,7 @@ function App() {
           <article className="art-card reveal" key={work.id}>
             <button
               className="work-preview"
-              onClick={() => setSelected(work)}
+              onClick={() => setSelection(work.id)}
               aria-label={`Ver ${work.title}`}
               aria-haspopup="dialog"
             >
@@ -216,7 +239,7 @@ function App() {
             <h3>
               <button
                 className="title-button"
-                onClick={() => setSelected(work)}
+                onClick={() => setSelection(work.id)}
               >
                 {work.title}
               </button>
@@ -238,10 +261,10 @@ function App() {
     );
   }
 
-  function artistCards() {
+  function artistCards(list = artists) {
     return (
       <div className="collection-grid">
-        {artists.map((person) => (
+        {list.map((person) => (
           <a
             className="collection-card reveal"
             key={person.id}
@@ -326,6 +349,9 @@ function App() {
             Actualizando la galería…
           </p>
         )}
+        {worksPage && published.some(work => work.cover_path && !work.image) && <div className="wrap delivery-note" role="status">
+          Algunas portadas no se pudieron cargar. <button className="text-button" onClick={refreshCatalog} disabled={catalogLoading}>Reintentar imágenes</button>
+        </div>}
         {catalogError && (
           <div className="wrap">
             <p className="form-error" role="alert">
@@ -473,7 +499,7 @@ function App() {
                     className={`format-card ${format.palette} reveal`}
                     key={format.id}
                     href="#/galeria"
-                    onClick={() => setFilter(format.id)}
+                    onClick={() => { resetSearch(); setFilter(format.id); }}
                     aria-label={format.label}
                   >
                     <div className="format-top">
@@ -541,7 +567,7 @@ function App() {
             </section>
           </>
         )}
-        {route === "/galeria" && (
+        {worksPage && (
           <section className="section wrap">
             <p className="eyebrow">Arte para descubrir</p>
             <h1 className="page-title">
@@ -566,11 +592,13 @@ function App() {
                 </button>
               ))}
             </div>
-            {gallery(
-              published.filter(
-                (work) => filter === "todas" || work.type === filter,
-              ),
-            )}
+            <SearchBox label="Buscar por obra, técnica o artista" query={query} onQuery={setQuery}
+              sort={sort} onSort={setSort} count={results.length}
+              onReset={query || filter !== "todas" || sort !== "recent" ? resetSearch : null} />
+            {sharedId && !selected && !catalogLoading && !catalogError && <div className="pilot-note" role="status">
+              Esta obra ya no está disponible. <a className="text-link" href="#/galeria">Ver el catálogo</a>
+            </div>}
+            {published.length && !results.length ? <p className="empty-state">No encontramos obras con esos filtros.</p> : gallery(results)}
           </section>
         )}
         {route === "/artistas" && (
@@ -582,7 +610,9 @@ function App() {
             <p className="lead">
               Cada sala reúne una mirada, un recorrido y sus creaciones.
             </p>
-            {artistCards()}
+            <SearchBox label="Buscar por nombre, disciplina o localidad" query={artistQuery} onQuery={setArtistQuery}
+              count={people.length} onReset={artistQuery ? () => setArtistQuery("") : null} />
+            {people.length ? artistCards(people) : !catalogLoading && !catalogError && <p className="empty-state">{artistQuery ? "No encontramos artistas con esa búsqueda." : "Todavía no hay salas públicas."}</p>}
           </section>
         )}
         {artist && (
@@ -779,7 +809,7 @@ function App() {
         ref={dialogRef}
         className="art-dialog"
         aria-labelledby="dialog-title"
-        onClose={() => setSelected(null)}
+        onClose={closeWork}
       >
         {selected && (
           <>
@@ -804,6 +834,7 @@ function App() {
                 </a>
                 <p className="preserve-lines">{selected.details}</p>
                 <WorkFacts work={selected} />
+                <ShareProfile key={selected.id} id={selected.id} work />
                 <p>
                   {formatPrice(selected.price)} ARS{" "}
                   {selected.artist_id ? "" : "· Precio de ejemplo"}

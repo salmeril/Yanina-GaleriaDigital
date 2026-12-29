@@ -1,7 +1,7 @@
 export const brand = {
   name: "Arte en Línea",
   tagline: "Arte visual · Música · Creación",
-  version: "0.6.0",
+  version: "0.7.1",
   beta: true,
 };
 export const selectionDemoEnabled = import.meta.env.VITE_ENABLE_SELECTION_DEMO === "true";

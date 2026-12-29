@@ -1,0 +1,15 @@
+.catalog-tools { display:flex; flex-wrap:wrap; gap:1rem; align-items:flex-end; margin-block:1.4rem 2rem; }
+.catalog-tools label { display:grid; gap:.5rem; font-size:.93rem; font-weight:600; min-width:0; }
+.catalog-query { flex:1 1 20rem; }
+.catalog-tools input, .catalog-tools select { border:1px solid #b296be; background:#fffcff; color:#291931; font:inherit; font-weight:400; width:100%; min-width:0; border-radius:.75rem; padding:.8rem 1rem; min-height:3rem; }
+.catalog-tools input:focus-visible,.catalog-tools select:focus-visible { outline:3px solid #5b316c; outline-offset:3px; }
+.catalog-tools .text-button,.catalog-tools span { display:flex; align-items:center; min-height:3rem; font-size:.92rem; }
+.catalog-tools + .empty-state { padding:2rem 0; }
+.art-image.media-unavailable { display:grid; place-items:center; text-align:center; background:#f2eaf5; padding:1rem; color:#50265e; }
+.dialog-caption .profile-share { margin-top:1rem; }
+.dialog-caption .profile-share .small-button { max-width:100%; white-space:normal; }
+@media(max-width:580px) {
+  .catalog-tools { gap:.65rem; }
+  .catalog-tools label { flex:1 1 100%; }
+  .catalog-tools .text-button { margin-left:auto; }
+}

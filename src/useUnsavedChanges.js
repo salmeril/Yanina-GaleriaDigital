@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-export const confirmDiscard = () => window.confirm("Tenés cambios sin guardar en esta obra. ¿Querés salir y descartarlos?");
+export const confirmDiscard = () => window.confirm("Tenés cambios sin guardar. ¿Querés salir y descartarlos?");
 export default function useUnsavedChanges(dirty) {
   useEffect(() => {
     if (!dirty) return;

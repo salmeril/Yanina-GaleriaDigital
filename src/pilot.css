@@ -34,3 +34,8 @@
 .confirmation-next ol { padding-left: 22px; margin-block: 12px 18px; }
 @media(max-width:1000px) { .header { justify-content: space-between; } .header nav { gap: 14px; } }
 @media(max-width:700px) { .brand-artelinea .arte-symbol { width: 49px; height: 49px; } .brand-artelinea .brand-caption { font-size: 23px; } .brand-artelinea .brand-caption small { font-size: 11px; } .file-guide { grid-template-columns: minmax(0,1fr); } .pilot-note { padding: 18px; } .join-steps > li { padding: 20px; } .header { position: relative; top: 0; } }
+.participant-contact { display: grid; gap: 6px; margin-block: 8px 16px; min-width: 0; }
+.participant-contact a { font-size: 16px; color: #5b316c; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+.participant-contact small { font-size: 14px; }
+.stored-participation { padding: 12px 16px; background: #f2eaf8; border-radius: 8px; font-size: 16px; }
+.admin-members .save-confirmation { margin-block: 0; }
