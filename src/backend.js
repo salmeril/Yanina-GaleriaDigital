@@ -1,9 +1,11 @@
 import { createClient } from "@supabase/supabase-js";
 import { createId } from "./ids";
 import { validateAvatarFile } from "./avatar-files";
+import { readWithDeadline } from "./admin-requests";
+import { boundedFetch } from "./network";
 
-const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+const url = import.meta.env.VITE_LAB_SUPABASE_URL?.trim();
+const key = import.meta.env.VITE_LAB_SUPABASE_PUBLISHABLE_KEY?.trim();
 const configured = Boolean(
   url && key && !url.includes("TU-PROYECTO") && !key.includes("TU-CLAVE"),
 );
@@ -14,7 +16,9 @@ export const recoveryLink =
   new URLSearchParams(location.hash.slice(1)).get("type") === "recovery";
 export const backend = configured
   ? createClient(url, key, {
+      global: { fetch: boundedFetch },
       auth: {
+        storageKey: "ael-laboratorio-" + new URL(url).hostname,
         flowType: "implicit",
         detectSessionInUrl: true,
         persistSession: true,
@@ -31,7 +35,7 @@ export async function hydrateProfiles(rows) {
   let urls = new Map();
   if (paths.length) {
     try {
-      const { data, error } = await backend.storage.from(avatarBucket).createSignedUrls(paths, 600);
+      const { data, error } = await readWithDeadline(() => backend.storage.from(avatarBucket).createSignedUrls(paths, 600), 4000);
       if (!error) urls = new Map((data || []).filter(item => !item.error).map(item => [item.path, item.signedUrl]));
     } catch {
       // Una foto no disponible no debe impedir abrir el perfil o la galería.
@@ -93,7 +97,10 @@ export async function loadCatalog() {
   };
 }
 
-export async function loadWorkspace(userId) {
+export function loadWorkspace(userId) {
+  return readWithDeadline(() => loadWorkspaceData(userId));
+}
+async function loadWorkspaceData(userId) {
   const [profile, works, membership, reviews] = await Promise.all([
     backend.from("gallery_profiles").select("*").eq("id", userId).single(),
     backend
@@ -140,7 +147,11 @@ export async function saveAccountDetails(userId, previous, fields) {
   return data;
 }
 
-export async function saveProfile(profile, fields, avatarFile, removeAvatar = false) {
+function cleanFiles(storage, paths) {
+  if (paths.length) void storage.remove(paths).catch(() => {});
+}
+
+export async function saveProfile(profile, fields, avatarFile, removeAvatar = false, onProgress = () => {}) {
   let newPath = "";
   let confirmed = false;
   try {
@@ -150,22 +161,24 @@ export async function saveProfile(profile, fields, avatarFile, removeAvatar = fa
       validateAvatarFile(avatarFile);
       const extension = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" }[avatarFile.type];
       newPath = `${profile.id}/${createId()}.${extension}`;
+      onProgress("Subiendo tu foto…");
       const { error } = await backend.storage.from(avatarBucket).upload(newPath, avatarFile, { upsert: false, contentType: avatarFile.type });
       if (error) throw error;
       values.avatar_path = newPath;
     }
+    onProgress("Guardando tu perfil…");
     const { data, error } = await backend.from("gallery_profiles").update(values)
       .eq("id", profile.id).eq("version", profile.version).select().maybeSingle();
     if (error) throw error;
     if (!data) throw new Error("El perfil cambió en otra pestaña. Actualizá el panel antes de editarlo.");
     confirmed = true;
     if (profile.avatar_path && profile.avatar_path !== data.avatar_path)
-      await backend.storage.from(avatarBucket).remove([profile.avatar_path]).catch(() => {});
+      cleanFiles(backend.storage.from(avatarBucket), [profile.avatar_path]);
     return (await hydrateProfiles([data]))[0];
   } catch (error) {
     // La regla de almacenamiento impide borrar una foto que quedó referenciada
     // si la base confirmó el cambio pero se perdió la respuesta al navegador.
-    if (newPath && !confirmed) await backend.storage.from(avatarBucket).remove([newPath]).catch(() => {});
+    if (newPath && !confirmed) cleanFiles(backend.storage.from(avatarBucket), [newPath]);
     throw error;
   }
 }
@@ -207,7 +220,7 @@ async function uploadFile(userId, file) {
   return path;
 }
 
-export async function saveWork(userId, previous, fields, cover, audio, gallery = null, removeAudio = false) {
+export async function saveWork(userId, previous, fields, cover, audio, gallery = null, removeAudio = false, onProgress = () => {}) {
   validateFile(cover, "cover");
   validateFile(audio, "audio");
   const galleryItems = gallery ?? (previous.gallery_images || []);
@@ -219,16 +232,19 @@ export async function saveWork(userId, previous, fields, cover, audio, gallery =
   }
   const uploaded = [];
   try {
+    onProgress("Subiendo la portada…");
     const coverPath = cover?.size
       ? await uploadFile(userId, cover)
       : previous.cover_path;
     if (cover?.size) uploaded.push(coverPath);
+    onProgress("Preparando el audio…");
     const audioPath = audio?.size
       ? await uploadFile(userId, audio)
       : removeAudio ? null : previous.audio_path;
     if (audio?.size) uploaded.push(audioPath);
     const images = [];
     for (const item of galleryItems) {
+      onProgress(`Subiendo imagen ${images.length + 1} de ${galleryItems.length}…`);
       const path = item.file ? await uploadFile(userId, item.file) : item.path;
       if (item.file) uploaded.push(path);
       images.push({ path, alt: item.alt.trim() });
@@ -252,6 +268,7 @@ export async function saveWork(userId, previous, fields, cover, audio, gallery =
         .from("gallery_works")
         .insert({ ...values, id: previous.id, artist_id: userId });
     }
+    onProgress("Guardando los datos de tu obra…");
     const { data, error } = await query.select().maybeSingle();
     if (error) throw error;
     if (!data)
@@ -261,19 +278,11 @@ export async function saveWork(userId, previous, fields, cover, audio, gallery =
     // El resultado ya está confirmado en la base. La limpieza no invalida el guardado.
     const retained = new Set([coverPath, audioPath, ...images.map(item => item.path)]);
     const replaced = [...new Set([previous.cover_path, previous.audio_path, ...(previous.gallery_images || []).map(item => item.path)])].filter(path => path && !retained.has(path));
-    if (replaced.length)
-      await backend.storage
-        .from(bucket)
-        .remove(replaced)
-        .catch(() => {});
+    cleanFiles(backend.storage.from(bucket), replaced);
     return data;
   } catch (error) {
     // RLS impide borrar archivos que quedaron referenciados si se perdió la respuesta.
-    if (uploaded.length)
-      await backend.storage
-        .from(bucket)
-        .remove(uploaded)
-        .catch(() => {});
+    cleanFiles(backend.storage.from(bucket), uploaded);
     throw error;
   }
 }
@@ -293,6 +302,10 @@ export async function setWorkStatus(work, status) {
 }
 
 export function friendlyError(error) {
+  const message = String(error?.message || "");
+  if (message.includes("GALLERY_NETWORK_TIMEOUT")) return "La conexión tardó demasiado. Tu formulario sigue abierto. Usá Actualizar datos del panel para comprobar si se guardó antes de volver a enviar.";
+  if (error?.statusCode === "413" || Number(error?.status) === 413) return "El archivo supera el tamaño permitido. Elegí una imagen más pequeña.";
+  if (message.toLowerCase().includes("bucket not found")) return "El espacio para fotos necesita una actualización. Avisale al equipo de Arte en Línea.";
   if (["PGRST204", "42703", "42P01", "PGRST205", "PGRST202"].includes(error?.code)) return `El servicio necesita una actualización para completar esta acción. Avisale al equipo de Arte en Línea (código ${error.code}).`;
   if (error?.code === "captcha_failed" || error?.message?.toLowerCase().includes("captcha"))
     return "No pudimos validar la verificación humana. Actualizá la página y completala de nuevo.";
@@ -324,31 +337,37 @@ export function friendlyError(error) {
   );
 }
 
+export async function loadMembership(userId) {
+  return readWithDeadline(async () => {
+    const { data, error } = await backend.from("gallery_memberships").select("*").eq("artist_id", userId).single();
+    if (error) throw error;
+    return data;
+  });
+}
+
 export async function loadAdmin() {
-  const [profiles, memberships, works, reviews] = await Promise.all([
-    backend
-      .from("gallery_profiles")
-      .select("id,name,discipline,bio,is_public")
-      .order("created_at"),
-    backend.from("gallery_memberships").select("*").order("created_at"),
-    backend
-      .from("gallery_works")
-      .select("*")
-      .in("status", ["revision", "publicada"])
-      .order("created_at", { ascending: false }),
-    backend
-      .from("gallery_reviews")
-      .select("id,work_id,decision,note,created_at")
-      .order("id", { ascending: false }),
-  ]);
-  for (const result of [profiles, memberships, works, reviews])
-    if (result.error) throw result.error;
-  return {
-    profiles: profiles.data,
-    memberships: memberships.data,
-    works: await hydrateWorks(works.data),
-    reviews: reviews.data,
-  };
+  return readWithDeadline(async () => {
+    const [profiles, memberships, works, reviews, contacts] = await Promise.all([
+      backend.from("gallery_profiles").select("id,name,discipline,bio,is_public").order("created_at"),
+      backend.from("gallery_memberships").select("*").order("created_at"),
+      backend.from("gallery_works").select("*").order("created_at", { ascending: false }),
+      backend.from("gallery_reviews").select("id,work_id,decision,note,created_at").order("id", { ascending: false }),
+      readWithDeadline(() => backend.rpc("gallery_admin_contacts"), 4000).catch(error => ({ data: null, error })),
+    ]);
+    for (const result of [profiles, memberships, works, reviews]) if (result.error) throw result.error;
+    const emailByArtist = new Map((contacts.error ? [] : contacts.data || []).map(item => [item.artist_id, item]));
+    return {
+      profiles: profiles.data.map(profile => ({ ...profile, email: emailByArtist.get(profile.id)?.email || "", email_confirmed: emailByArtist.get(profile.id)?.email_confirmed ?? null })),
+      memberships: memberships.data,
+      works: await hydrateWorks(works.data),
+      reviews: reviews.data,
+      contactsWarning: contacts.error
+        ? ["PGRST202", "42883"].includes(contacts.error.code)
+          ? "Para ver los correos, aplicá la actualización supabase/actualizar-admin-v6.1.sql desde el SQL Editor de tu proyecto."
+          : "No se pudieron consultar los correos. Actualizá el panel para volver a intentar."
+        : "",
+    };
+  });
 }
 
 export async function reviewWork(work, decision, note) {
@@ -359,7 +378,9 @@ export async function reviewWork(work, decision, note) {
     p_note: note,
   });
   if (error) throw error;
-  return data;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || row.id !== work.id) throw new Error("No se recibió la confirmación de la obra. Actualizá el panel antes de volver a decidir.");
+  return row;
 }
 
 export async function updateMembership(membership, status) {
@@ -369,5 +390,7 @@ export async function updateMembership(membership, status) {
     p_status: status,
   });
   if (error) throw error;
-  return data;
+  const row = Array.isArray(data) ? data[0] : data;
+  if (!row || row.artist_id !== membership.artist_id) throw new Error("No se recibió la confirmación de la participación. Actualizá el panel antes de volver a guardar.");
+  return row;
 }
