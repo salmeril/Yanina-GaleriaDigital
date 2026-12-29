@@ -20,6 +20,7 @@ import { WorkFacts, WorkMedia } from "./WorkPresentation";
 import { canSelectWork, availabilityLabels } from "./work-details";
 import "./creator.css";
 import "./pilot.css";
+import PhotoLab from "./PhotoLab";
 import { brand, selectionDemoEnabled } from "./brand";
 import HelpPage from "./HelpPage";
 
@@ -291,8 +292,8 @@ function App() {
       <ColorMist />
       <div className="edition">
         {backend
-          ? "ARTE EN LÍNEA · PRIMERA APERTURA PARA ARTISTAS"
-          : "ADELANTO DE LA PLATAFORMA · ARTISTAS, OBRAS Y PRECIOS DE EJEMPLO"}
+          ? "LABORATORIO · BASE DE PRUEBAS · SIN COBROS REALES"
+          : "LABORATORIO · DATOS DE EJEMPLO · SIN CONEXIÓN A LA GALERÍA"}
       </div>
       <header className="header wrap">
         <Brand />
@@ -317,6 +318,7 @@ function App() {
           )}
         </nav>
       </header>
+      <PhotoLab />
       <div className="status-notice wrap" role="status">
         {notice}
       </div>

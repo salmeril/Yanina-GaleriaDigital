@@ -3,6 +3,7 @@ import {
   backend,
   recoveryLink,
   loadWorkspace,
+  loadMembership,
   saveProfile,
   setWorkStatus,
   friendlyError,
@@ -15,6 +16,7 @@ import { ShareProfile } from "./ProfileLinks";
 import AccessForm from "./AccessForm";
 import SellerDetails from "./SellerDetails";
 import AvatarPicker from "./Avatar";
+import SellerCommerce from "./SellerCommerce";
 
 export function useAccount() {
   const [session, setSession] = useState(null);
@@ -194,6 +196,10 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
   const [editing, setEditing] = useState(null);
   const [newKey, setNewKey] = useState(0);
   const [workFilter, setWorkFilter] = useState("todas");
+  const avatarFile = useRef(null);
+  const profileFlight = useRef(false);
+  const [avatarPreparing, setAvatarPreparing] = useState(false);
+  const [profileProgress, setProfileProgress] = useState("");
   const editorRef = useRef(null);
   const feedbackRef = useRef(null);
   useEffect(() => { if (message || error) { feedbackRef.current?.scrollIntoView({ behavior: "smooth", block: "center" }); feedbackRef.current?.focus({ preventScroll: true }); } }, [message, error]);
@@ -208,7 +214,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
     try {
       const next = await loadWorkspace(user.id);
       if (request.current === revision) {
-        setData(next);
+        setData(current => current?.membership?.version > next.membership.version ? { ...next, membership: current.membership } : next);
         setError("");
       }
     } catch (failure) {
@@ -221,15 +227,34 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
       request.current += 1;
     };
   }, [user.id]);
+  useEffect(() => {
+    let active = true;
+    let latest = 0;
+    const refreshParticipation = async () => {
+      if (document.visibilityState === "hidden") return;
+      const revision = ++latest;
+      try {
+        const membership = await loadMembership(user.id);
+        if (active && revision === latest) setData(current => current && (!current.membership.version || membership.version >= current.membership.version) ? { ...current, membership } : current);
+      } catch {
+        // Conservar los datos y formularios actuales ante una consulta de fondo fallida.
+      }
+    };
+    window.addEventListener("focus", refreshParticipation);
+    const timer = setInterval(refreshParticipation, 30000);
+    return () => { active = false; clearInterval(timer); window.removeEventListener("focus", refreshParticipation); };
+  }, [user.id]);
 
   async function updateProfile(event) {
     event.preventDefault();
+    if (profileFlight.current || avatarPreparing) return;
     const values = new FormData(event.currentTarget);
     const name = String(values.get("name")).trim();
     if (!name) {
       setError("Completá tu nombre artístico.");
       return;
     }
+    profileFlight.current = true;
     setBusy(true);
     setError("");
     setMessage("");
@@ -240,13 +265,15 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
         discipline: String(values.get("discipline")).trim(),
         bio: String(values.get("bio")).trim(),
         is_public: values.has("is_public"),
-      }, values.get("avatar"), values.has("remove_avatar"));
+      }, avatarFile.current, values.has("remove_avatar"), setProfileProgress);
+      avatarFile.current = null;
       setData((current) => ({ ...current, profile }));
       setMessage("Tu perfil quedó guardado.");
       onCatalogChange();
     } catch (failure) {
       setError(friendlyError(failure));
     } finally {
+      profileFlight.current = false; setProfileProgress("");
       setBusy(false);
     }
   }
@@ -312,6 +339,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
       </div>
       <div className="pilot-note"><strong>Tu primera obra, paso a paso</strong><p>Completá tu perfil, guardá un borrador y envialo a revisión cuando tu participación esté habilitada.</p><a className="text-link" href="#/ayuda">Ver la guía para artistas</a></div>
       <SellerDetails userId={user.id} />
+      <SellerCommerce userId={user.id} />
       <button className="text-button" onClick={refresh} disabled={busy}>
         Actualizar datos del panel
       </button>
@@ -353,7 +381,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
               key={`${user.id}-${data.profile.version}`}
             >
               <h2>Tu perfil</h2>
-              <AvatarPicker profile={data.profile} disabled={busy} />
+              <AvatarPicker profile={data.profile} disabled={busy} onFile={file => { avatarFile.current = file; }} onPreparing={setAvatarPreparing} />
               <label>
                 Nombre artístico
                 <input
@@ -397,8 +425,9 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                 participación. Si lo ocultás, tus obras también dejan de
                 aparecer en el catálogo público.
               </p>
-              <button className="button" disabled={busy}>
-                Guardar perfil
+              <p role="status">{profileProgress}</p>
+              <button className="button" disabled={busy || avatarPreparing}>
+                {avatarPreparing ? "Preparando foto…" : profileProgress || "Guardar perfil"}
               </button>
               {data.profile.is_public &&
                 participationEnabled && (
@@ -415,11 +444,12 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                 userId={user.id}
                 previous={editing}
                 onBusy={setBusy}
-                onSaved={async () => {
+                onSaved={saved => {
+                  setData(current => ({ ...current, works: [saved, ...current.works.filter(work => work.id !== saved.id)] }));
                   setEditing(null);
                   setNewKey((current) => current + 1);
                   setMessage("La obra quedó guardada.");
-                  await refresh();
+                  void refresh();
                   onCatalogChange();
                 }}
                 onCancel={() => setEditing(null)}
@@ -469,6 +499,7 @@ function ArtistDashboard({ user, onCatalogChange, onPasswordChange }) {
                   </p>
                 )}
                 {data.reviews.filter(review => review.work_id === work.id).length > 0 && <details className="review-history"><summary>Historial de revisión</summary><ul>{data.reviews.filter(review => review.work_id === work.id).map(review => <li key={review.id}><strong>{review.decision === "publicada" ? "Aprobada" : "Cambios solicitados"}</strong> · {new Date(review.created_at).toLocaleDateString("es-AR")}<p>{review.note || "Sin observaciones."}</p></li>)}</ul></details>}
+                {!["publicada", "revision"].includes(work.status) && <p className="delivery-note">{!participationEnabled ? "Tu cuenta debe estar habilitada para enviar esta obra. Si el equipo ya lo hizo, usá Actualizar datos del panel." : !data.profile.is_public ? "Para enviar esta obra, activá y guardá Mostrar mi perfil en el directorio público." : !work.cover_path ? "Agregá y guardá una portada para enviar esta obra a revisión." : "La obra está guardada como borrador. Presioná Enviar a revisión para que el equipo pueda aprobarla."}</p>}
                 <div className="account-actions">
                   <button
                     className="small-button"

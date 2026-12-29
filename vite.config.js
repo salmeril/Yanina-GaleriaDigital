@@ -1,10 +1,12 @@
 import { defineConfig, loadEnv } from "vite";
 
+import { labOrigin } from "./lab-isolation.mjs";
+
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "VITE_");
-  const url = env.VITE_SUPABASE_URL?.trim();
-  const key = env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
-  const captchaOrigin = env.VITE_TURNSTILE_SITE_KEY?.trim() ? "https://challenges.cloudflare.com" : "";
+  const url = labOrigin(env.VITE_LAB_SUPABASE_URL?.trim(), env.VITE_SUPABASE_URL);
+  const key = env.VITE_LAB_SUPABASE_PUBLISHABLE_KEY?.trim();
+  const captchaOrigin = env.VITE_LAB_TURNSTILE_SITE_KEY?.trim() ? "https://challenges.cloudflare.com" : "";
   let supabaseOrigin = "";
 
   if (url || key) {
@@ -15,7 +17,7 @@ export default defineConfig(({ mode }) => {
       key.includes("TU-CLAVE")
     ) {
       throw new Error(
-        "Completá VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY con los datos de tu proyecto.",
+        "Completá VITE_LAB_SUPABASE_URL y VITE_LAB_SUPABASE_PUBLISHABLE_KEY con los datos de tu proyecto.",
       );
     }
     let parsed;
@@ -77,6 +79,7 @@ export default defineConfig(({ mode }) => {
     .join("; ");
 
   return {
+    envPrefix: "VITE_LAB_",
     plugins: [
       {
         name: "gallery-security-headers",

@@ -46,3 +46,9 @@ button:disabled { cursor: not-allowed; }
 .creator-grid .form-error:empty { display: none; }
 @media(max-width:700px) { .creator-progress { grid-template-columns: minmax(0,1fr); gap: 12px; } .work-specific { padding: 16px 12px; } .work-facts { grid-template-columns: minmax(0,1fr); } .profile-links, .profile-share { gap: 10px; } .extra-image-editor { grid-template-columns: minmax(0,1fr); } }
 .art-dialog .work-media > .art-image { height: min(53dvh,520px); aspect-ratio: auto; object-fit: contain; }
+
+.commerce-panel { margin-block: 1.5rem; }
+.commerce-panel > * + * { margin-top: 1rem; }
+.commerce-status-grid, .commerce-sellers { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,280px),1fr)); gap: 1.25rem; }
+.commerce-status-grid > div { border-left: 3px solid #aa1473; padding-left: 1rem; }
+.commerce-panel .creator-form { margin-block: 1.5rem; }

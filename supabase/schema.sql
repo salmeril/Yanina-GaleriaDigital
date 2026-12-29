@@ -1,6 +1,15 @@
--- Ejecutar una vez en SQL Editor de un proyecto Supabase propio.
--- Puede ejecutarse de nuevo sin borrar perfiles, obras ni archivos.
+-- SOLO para instalar una vez en un proyecto de laboratorio NUEVO y VACÍO.
 begin;
+do $lab$
+begin
+  if to_regclass('public.gallery_profiles') is not null
+    or to_regclass('public.gallery_works') is not null
+    or exists(select 1 from auth.users)
+    or exists(select 1 from storage.buckets) then
+    raise exception 'Operación cancelada. El laboratorio requiere una base nueva, sin usuarios, obras ni buckets.';
+  end if;
+end;
+$lab$;
 
 create table if not exists public.gallery_profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -682,5 +691,192 @@ select w.* from public.gallery_works w join public.gallery_profiles p on p.id=w.
 where w.status='publicada' and p.is_public and public.gallery_artist_enabled(w.artist_id);
 grant select on public.gallery_public_profiles,public.gallery_public_works to anon,authenticated;
 
+-- Correos para el panel administrativo de Arte en Línea.
+-- No concede acceso directo a auth.users ni expone correos en las vistas públicas.
+create or replace function public.gallery_admin_contacts()
+returns table (artist_id uuid, email text, email_confirmed boolean)
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.gallery_is_admin() then
+    raise exception 'Acceso exclusivo de administración.' using errcode = '42501';
+  end if;
+  return query
+    select p.id, u.email::text, (u.email_confirmed_at is not null)
+    from public.gallery_profiles p join auth.users u on u.id = p.id
+    order by p.created_at, p.id;
+end;
+$$;
+revoke all on function public.gallery_admin_contacts() from public, anon, authenticated;
+grant execute on function public.gallery_admin_contacts() to authenticated;
+
+create table if not exists public.gallery_seller_settings (
+  artist_id uuid primary key references public.gallery_profiles(id) on delete cascade,
+  offers_pickup boolean not null default false,
+  offers_shipping boolean not null default false,
+  dispatch_days integer not null default 5 check (dispatch_days between 0 and 60),
+  delivery_notes text not null default '' check (length(delivery_notes) <= 1000),
+  version integer not null default 1,
+  updated_at timestamptz not null default now()
+);
+alter table public.gallery_seller_settings enable row level security;
+revoke all on public.gallery_seller_settings from anon, authenticated;
+grant select, insert, update on public.gallery_seller_settings to authenticated;
+drop policy if exists gallery_seller_owner on public.gallery_seller_settings;
+create policy gallery_seller_owner on public.gallery_seller_settings to authenticated
+  using (artist_id = (select auth.uid())) with check (artist_id = (select auth.uid()));
+drop trigger if exists gallery_seller_version on public.gallery_seller_settings;
+create trigger gallery_seller_version before update on public.gallery_seller_settings
+  for each row execute function public.gallery_bump_version();
+
+create table if not exists public.gallery_marketplace_config (
+  id boolean primary key default true check (id),
+  commission_bps integer check (commission_bps between 0 and 10000),
+  version integer not null default 1
+);
+insert into public.gallery_marketplace_config(id) values (true) on conflict do nothing;
+alter table public.gallery_marketplace_config enable row level security;
+revoke all on public.gallery_marketplace_config from anon, authenticated;
+drop trigger if exists gallery_commission_version on public.gallery_marketplace_config;
+create trigger gallery_commission_version before update on public.gallery_marketplace_config
+  for each row execute function public.gallery_bump_version();
+
+-- Solo el servidor puede leer/escribir estas dos tablas. Nunca guardar tokens en perfiles.
+create table if not exists public.gallery_mp_connections (
+  artist_id uuid primary key references public.gallery_profiles(id) on delete cascade,
+  mp_user_id text not null check (mp_user_id ~ '^[0-9]+$'),
+  credentials_ciphertext text not null,
+  mode text not null check (mode in ('sandbox', 'production')),
+  expires_at timestamptz not null,
+  connected_at timestamptz not null default now(),
+  unique(mp_user_id, mode)
+);
+create table if not exists public.gallery_mp_oauth_states (
+  artist_id uuid primary key references public.gallery_profiles(id) on delete cascade,
+  state_hash text not null unique,
+  verifier_ciphertext text not null,
+  created_at timestamptz not null default now(),
+  claimed_at timestamptz,
+  expires_at timestamptz not null
+);
+alter table public.gallery_mp_connections enable row level security;
+alter table public.gallery_mp_oauth_states enable row level security;
+revoke all on public.gallery_mp_connections, public.gallery_mp_oauth_states from public, anon, authenticated;
+grant select, insert, update, delete on public.gallery_mp_connections, public.gallery_mp_oauth_states to service_role;
+
+create or replace function public.gallery_begin_mp_oauth(p_artist_id uuid, p_state_hash text, p_verifier_ciphertext text)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  if not public.gallery_artist_enabled(p_artist_id) then
+    raise exception 'La participación debe estar habilitada.' using errcode = '42501';
+  end if;
+  insert into public.gallery_mp_oauth_states(artist_id,state_hash,verifier_ciphertext,expires_at)
+    values(p_artist_id,p_state_hash,p_verifier_ciphertext,now()+interval '8 minutes')
+  on conflict(artist_id) do update set state_hash=excluded.state_hash,
+    verifier_ciphertext=excluded.verifier_ciphertext,claimed_at=null,created_at=now(),expires_at=excluded.expires_at
+    where gallery_mp_oauth_states.created_at < now()-interval '30 seconds';
+  return found;
+end;
+$$;
+revoke all on function public.gallery_begin_mp_oauth(uuid,text,text) from public, anon, authenticated;
+grant execute on function public.gallery_begin_mp_oauth(uuid,text,text) to service_role;
+
+-- Reclamar y finalizar por separado evita reutilizar códigos o reconectar tras quitar la conexión.
+create or replace function public.gallery_claim_mp_oauth(p_state_hash text)
+returns jsonb language plpgsql security definer set search_path = '' as $$
+declare result public.gallery_mp_oauth_states;
+begin
+  update public.gallery_mp_oauth_states set claimed_at=now()
+    where state_hash=p_state_hash and claimed_at is null and expires_at>now() returning * into result;
+  if not found then return null; end if;
+  return jsonb_build_object('artist_id',result.artist_id,'verifier_ciphertext',result.verifier_ciphertext);
+end;
+$$;
+create or replace function public.gallery_finish_mp_oauth(p_artist_id uuid,p_state_hash text,
+  p_mp_user_id text,p_credentials_ciphertext text,p_mode text,p_expires_at timestamptz)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  perform 1 from public.gallery_mp_oauth_states where artist_id=p_artist_id and state_hash=p_state_hash
+    and claimed_at is not null and expires_at>now() for update;
+  if not found or not public.gallery_artist_enabled(p_artist_id) or p_expires_at<=now() then return false; end if;
+  insert into public.gallery_mp_connections(artist_id,mp_user_id,credentials_ciphertext,mode,expires_at)
+    values(p_artist_id,p_mp_user_id,p_credentials_ciphertext,p_mode,p_expires_at)
+    on conflict(artist_id) do update set mp_user_id=excluded.mp_user_id,
+      credentials_ciphertext=excluded.credentials_ciphertext,mode=excluded.mode,
+      expires_at=excluded.expires_at,connected_at=now();
+  delete from public.gallery_mp_oauth_states where artist_id=p_artist_id and state_hash=p_state_hash;
+  return true;
+end;
+$$;
+create or replace function public.gallery_remove_mp_connection(p_artist_id uuid)
+returns boolean language plpgsql security definer set search_path = '' as $$
+begin
+  delete from public.gallery_mp_oauth_states where artist_id=p_artist_id;
+  delete from public.gallery_mp_connections where artist_id=p_artist_id;
+  return true;
+end;
+$$;
+revoke all on function public.gallery_claim_mp_oauth(text),
+  public.gallery_finish_mp_oauth(uuid,text,text,text,text,timestamptz),
+  public.gallery_remove_mp_connection(uuid) from public, anon, authenticated;
+grant execute on function public.gallery_claim_mp_oauth(text),
+  public.gallery_finish_mp_oauth(uuid,text,text,text,text,timestamptz),
+  public.gallery_remove_mp_connection(uuid) to service_role;
+
+-- Información mínima para el titular. Los tokens nunca salen del servidor.
+create or replace function public.gallery_commerce_status()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if auth.uid() is null then raise exception 'Ingresá a tu cuenta.' using errcode='42501'; end if;
+  return jsonb_build_object(
+    'commission_bps',(select commission_bps from public.gallery_marketplace_config where id),
+    'connection',(select jsonb_build_object('mode',c.mode,'expires_at',c.expires_at,'connected_at',c.connected_at)
+      from public.gallery_mp_connections c where artist_id=auth.uid()),
+    'checkout_enabled',false
+  );
+end;
+$$;
+revoke all on function public.gallery_commerce_status() from public, anon, authenticated;
+grant execute on function public.gallery_commerce_status() to authenticated;
+
+create or replace function public.gallery_admin_commerce()
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+begin
+  if not public.gallery_is_admin() then raise exception 'Solo administración.' using errcode='42501'; end if;
+  return jsonb_build_object(
+    'config',(select to_jsonb(c) from public.gallery_marketplace_config c where id),
+    'sellers',coalesce((select jsonb_agg(jsonb_build_object(
+      'artist_id',p.id,'name',p.name,'membership_status',m.status,
+      'payment_mode',c.mode,'payment_expires_at',c.expires_at,
+      'offers_pickup',s.offers_pickup,'offers_shipping',s.offers_shipping,
+      'dispatch_days',s.dispatch_days,
+      'has_shipping_address',coalesce(length(trim(d.country))>0 and length(trim(d.address_line1))>0 and length(trim(d.city))>0
+        and length(trim(d.region))>0 and length(trim(d.postal_code))>0,false)
+    ) order by p.name) from public.gallery_profiles p
+      left join public.gallery_memberships m on m.artist_id=p.id
+      left join public.gallery_mp_connections c on c.artist_id=p.id
+      left join public.gallery_seller_settings s on s.artist_id=p.id
+      left join public.gallery_account_details d on d.user_id=p.id),'[]'::jsonb)
+  );
+end;
+$$;
+revoke all on function public.gallery_admin_commerce() from public, anon, authenticated;
+grant execute on function public.gallery_admin_commerce() to authenticated;
+
+create or replace function public.gallery_set_commission(p_version integer,p_commission_bps integer)
+returns public.gallery_marketplace_config language plpgsql security definer set search_path = '' as $$
+declare result public.gallery_marketplace_config;
+begin
+  if not public.gallery_is_admin() then raise exception 'Solo administración.' using errcode='42501'; end if;
+  if p_commission_bps is not null and (p_commission_bps<0 or p_commission_bps>10000) then
+    raise exception 'Comisión fuera de rango.' using errcode='22023';
+  end if;
+  update public.gallery_marketplace_config set commission_bps=p_commission_bps
+    where id and version=p_version returning * into result;
+  if not found then raise exception 'La configuración cambió. Actualizá antes de guardar.' using errcode='40001'; end if;
+  return result;
+end;
+$$;
+revoke all on function public.gallery_set_commission(integer,integer) from public, anon, authenticated;
+grant execute on function public.gallery_set_commission(integer,integer) to authenticated;
 notify pgrst, 'reload schema';
 commit;
