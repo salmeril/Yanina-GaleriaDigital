@@ -83,6 +83,31 @@ export default function useCollection(account) {
       if (seq.current === token) writing.current = false;
     }
   }
-  return {...current, owner, change, retry:()=>refresh(x=>x+1),
+  async function checkout(batch,expected) {
+    if (!owner || current.mode !== "account" || writing.current) throw new Error("Carrito ocupado");
+    const token=++seq.current;
+    writing.current=true;
+    set({...current,busy:true,error:""});
+    try {
+      const result=await backend.rpc("gallery_trial_checkout",{
+        p_owner:owner,p_batch:batch,p_expected:expected
+      });
+      if(result.error) throw result.error;
+      if(!Number.isInteger(result.data) || result.data<1) throw new Error("Sin confirmación");
+      // La base ya consumió el carrito; reconsultar también cubre un reintento
+      // posterior a una respuesta perdida, sin borrar nuevas obras en otra pestaña.
+      if(seq.current===token) {
+        set({...current,busy:false,cart:[]});
+        refresh(v=>v+1);
+      }
+      return result.data;
+    } finally {
+      if(seq.current===token) {
+        writing.current=false;
+        set(old=>({...old,busy:false}));
+      }
+    }
+  }
+  return {...current, owner, change, checkout, retry:()=>refresh(x=>x+1),
     disabled:current.busy || !["account","device"].includes(current.mode)};
 }

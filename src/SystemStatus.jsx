@@ -13,9 +13,14 @@ export default function SystemStatus() {
       ["Participantes y revisión", () => backend.from("gallery_memberships").select("artist_id,status").limit(0)],
     ];
     queries.push(["Solicitudes de artista · versión 0.8", () => backend.from("gallery_memberships").select("requested_at").limit(0)]);
+    queries.push(["Pedidos de prueba · versión 0.9", async () => {
+      const {data,error}=await backend.auth.getSession();
+      if(error || !data.session) throw error || new Error("Volvé a ingresar.");
+      return backend.rpc("gallery_trial_inbox",{p_owner:data.session.user.id,p_view:"admin",p_filter:"todos",p_page:0});
+    }]);
     const results = await Promise.all(queries.map(async ([label, run]) => {
       try { const result = await run(); if (result.error) throw result.error; return { label, ok: true }; }
-      catch (error) { return { label, ok: false, message: friendlyError(error) }; }
+      catch (error) { return { label, ok: false, message: label.includes("0.9") && ["PGRST202","42883"].includes(error?.code) ? "Ejecutá supabase/actualizar-v0.9.sql en el SQL Editor del proyecto." : friendlyError(error) }; }
     }));
     setChecks(results); setBusy(false);
   }

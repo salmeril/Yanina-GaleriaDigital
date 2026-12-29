@@ -403,6 +403,8 @@ function ArtistDashboard({ list, isAdmin, user, onCatalogChange, onPasswordChang
         <strong>{participationEnabled ? "Artista y comprador" : "Comprador"}{isAdmin ? " · Administración" : ""}</strong>
         <div className="collect-actions">
           <a className="small-button" href="#/favoritos">Favoritos ({list.favorites.length}) · Artistas ({list.following.length})</a>
+          <a className="small-button" href="#/pedidos">Mis pedidos</a>
+          {creator && <a className="small-button" href="#/ventas">Mis ventas</a>}
           <a className="small-button" href="#/pedido">Carrito ({list.cart.length})</a>
         </div>
         <CollectionNote list={list}/>

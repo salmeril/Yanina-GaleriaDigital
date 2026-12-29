@@ -1,4 +1,6 @@
-import React, { useState } from "react";
+import { createId } from "./ids";
+import { expectedItems, orderError } from "./orders";
+import React, { useState, useRef } from "react";
 import { groupCart } from "./collections";
 import { availabilityLabels, canSelectWork, deliveryLabels } from "./work-details";
 import { formatPrice } from "./data";
@@ -59,15 +61,44 @@ export function Favorites({list,works,artists,gallery,artistCards,ready}) {
   </section>;
 }
 
-export function Cart({list,works,artists,ready,Image}) {
+export function Cart({list,works,artists,ready,Image,refreshCatalog}) {
   const {groups,unavailable,cents}=groupCart(list.cart,works,list.owner);
   const [reviewed,setReviewed]=useState("");
+  const attempt=useRef(null);
+  const sending=useRef(false);
+  const [saved,setSaved]=useState(0);
+  const [issue,setIssue]=useState("");
+  const [pending,setPending]=useState(false);
   const fingerprint=JSON.stringify(groups.map(g=>[g.artistId,g.works.map(w=>[w.id,w.price,w.version,w.delivery])]));
+  async function send() {
+    if (sending.current || list.disabled || list.mode!=="account" || unavailable.length || reviewed!==fingerprint) return;
+    sending.current=true;setPending(true);setIssue("");
+    try {
+      if(!attempt.current) attempt.current=createId();
+      const count=await list.checkout(attempt.current,expectedItems(groups));
+      setSaved(count);setReviewed("");attempt.current=null;
+      window.scrollTo({top:0,behavior:"smooth"});
+    } catch(e) {
+      setIssue(orderError(e,"checkout"));
+      setReviewed("");
+    } finally {
+      sending.current=false;setPending(false);
+    }
+  }
   const remove=id=><button type="button" className="text-button" disabled={list.disabled} onClick={()=>{setReviewed("");list.change("cart",id,false);}}>Quitar</button>;
   return <section className="section wrap">
     <p className="eyebrow">Compra de prueba</p><h1 className="page-title">Tu <em>carrito.</em></h1>
-    <p className="lead">Revisá tu selección por artista. Esta prueba no cobra, reserva ni envía pedidos.</p>
+    <p className="lead">Revisá tu selección por artista. Esta prueba no genera cobros, reservas ni envíos reales.</p>
     <CollectionNote list={list}/>
+    {saved>0 && <div className="pilot-note" role="status">
+      <strong>{saved===1?"Guardamos un pedido de prueba.":"Guardamos "+saved+" pedidos de prueba."}</strong>
+      <p>Podés seguir el estado de cada artista por separado.</p>
+      <a className="text-link" href="#/pedidos">Ir a Mis pedidos</a>
+    </div>}
+    {list.owner && !saved && <a href="#/pedidos" className="text-link">Ver mis pedidos de prueba</a>}
+    {issue && <div className="pilot-note" role="alert"><p>{issue}</p>
+      <button className="small-button" onClick={()=>{setIssue("");setReviewed("");list.retry();refreshCatalog?.();}}>Actualizar carrito y catálogo</button>
+    </div>}
     {ready && list.mode!=="loading" && list.mode!=="error" && <>
       {unavailable.map(id=><div key={id} className="pilot-note">{works.find(w=>w.id===id)?.title || "Una obra"} ya no está disponible. No se incluye en el total. {remove(id)}</div>)}
       {groups.length ? <div className="checkout-grid"><div>
@@ -83,9 +114,23 @@ export function Cart({list,works,artists,ready,Image}) {
         <p>{groups.length===1?"1 artista":groups.length+" artistas"} · {groups.reduce((n,g)=>n+g.works.length,0)} obra(s)</p>
         <p className="summary-line">Total de obras <strong>{formatPrice(cents/100)} ARS</strong></p>
         {groups.some(g=>g.works.some(w=>w.type==="fisica")) && <p className="delivery-note">El envío se coordina con cada artista. No está incluido en este importe.</p>}
-        <button className="button" type="button" disabled={list.disabled || unavailable.length>0} onClick={()=>setReviewed(fingerprint)}>Revisar compra de prueba</button>
-        {unavailable.length>0 ? <p>Quitá las obras no disponibles para continuar.</p> : reviewed===fingerprint && <p className="demo-note" role="status">Selección revisada. No se generaron pedidos ni cargos.</p>}
-      </aside></div> : <p className="empty-state">Todavía no hay obras disponibles en tu carrito.</p>}
+        {unavailable.length>0 ? <p>Quitá las obras no disponibles para continuar.</p>
+          : reviewed!==fingerprint ? <button className="button" type="button" disabled={list.disabled || !!issue}
+            onClick={()=>{attempt.current=null;setSaved(0);setReviewed(fingerprint);}}>Revisar compra de prueba</button>
+          : <div className="trial-check">
+            {list.mode==="account" ? <>
+              <p>Se guardará un pedido de prueba por artista. Cada artista podrá verlo en su panel. No se compartirán datos de contacto.</p>
+              <button className="button" type="button" disabled={pending || list.disabled} onClick={send}>
+                {pending ? "Guardando…" : "Crear pedidos de prueba"}
+              </button>
+            </> : <>
+              <p role="status">Selección revisada. No se generaron pedidos ni cargos.</p>
+              {!list.owner ? <p>Para crear un pedido de prueba, <a className="text-link" href="#/ingresar">ingresá</a> y elegí las obras con tu cuenta. Las listas de visitante están separadas.</p> :
+                <p>Para generar pedidos necesitás sincronizar el carrito con tu cuenta.</p>}
+            </>}
+            <button className="text-button" disabled={pending} onClick={()=>setReviewed("")}>Volver a la selección</button>
+          </div>}
+      </aside></div> : !saved && <p className="empty-state">Todavía no hay obras disponibles en tu carrito.</p>}
       <a className="text-link" href="#/galeria">Seguir explorando</a>
     </>}
   </section>;

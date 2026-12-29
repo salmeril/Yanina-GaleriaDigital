@@ -77,7 +77,7 @@ export default function AdminDashboard({ user, onCatalogChange }) {
   return <section className="section wrap">
     <p className="eyebrow">Administración de la galería</p>
     <h1 className="page-title">Personas, obras<br />y <em>encuentros.</em></h1>
-    <div className="dashboard-top"><p>{user.email}</p><a className="small-button" href="#/mi-espacio">Mi perfil y sesión</a><button className="text-button" disabled={busy || refreshing} onClick={refresh}>{refreshing ? "Actualizando panel…" : "Actualizar panel"}</button></div>
+    <div className="dashboard-top"><p>{user.email}</p><a className="small-button" href="#/administrar-pedidos">Pedidos de prueba</a><a className="small-button" href="#/mi-espacio">Mi perfil y sesión</a><button className="text-button" disabled={busy || refreshing} onClick={refresh}>{refreshing ? "Actualizando panel…" : "Actualizar panel"}</button></div>
     <SystemStatus />
     {error && <p className="form-error" role="alert">{error}</p>}
     {message && <p className="save-confirmation" role="status">{message}</p>}

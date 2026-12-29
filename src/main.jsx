@@ -26,6 +26,9 @@ import "./creator.css";
 import "./pilot.css";
 import { brand } from "./brand";
 import HelpPage from "./HelpPage";
+import OrderPanel from "./OrderPanel";
+import { views } from "./orders";
+
 
 function ArtworkImage({ artwork, className = "" }) {
   const [failed, setFailed] = useState("");
@@ -129,6 +132,7 @@ function App() {
   const mainRef = useRef(null);
   const firstRoute = useRef(true);
   const artist = artists.find((item) => route === `/artistas/${item.id}`);
+  const orderView=Object.keys(views).find(k=>views[k].link==="#"+route);
   const knownRoute =
     [
       "/",
@@ -139,7 +143,7 @@ function App() {
       "/admin",
       "/pedido",
       "/ayuda",
-    ].includes(route) || worksPage || route in accessRoutes || artist;
+    ].includes(route) || Boolean(orderView) || worksPage || route in accessRoutes || artist;
   const published = backend ? artworks.filter(work => work.status === "publicada") : artworks;
   const selected = published.find(work => work.id === (selection || sharedId));
   const results = discover(published, artists, {query, type:filter, sort});
@@ -162,9 +166,9 @@ function App() {
   }, []);
 
   useEffect(() => {
-    const page = route === "/favoritos" ? "Mis favoritos" : route === "/pedido" ? "Carrito" : route === "/registro" ? "Crear cuenta" : route === "/ingresar" ? "Ingresar" : route === "/mi-espacio" ? "Mi espacio" : route === "/admin" ? "Administración" : route === "/ayuda" ? "Cómo participar" : artist?.name;
+    const page = orderView ? views[orderView].title : route === "/favoritos" ? "Mis favoritos" : route === "/pedido" ? "Carrito" : route === "/registro" ? "Crear cuenta" : route === "/ingresar" ? "Ingresar" : route === "/mi-espacio" ? "Mi espacio" : route === "/admin" ? "Administración" : route === "/ayuda" ? "Cómo participar" : artist?.name;
     document.title = page ? `${page} · ${brand.name}` : `${brand.name} · Galería colectiva`;
-  }, [route, artist?.name]);
+  }, [route, artist?.name, orderView]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -659,7 +663,10 @@ function App() {
         )}
         {route === "/ayuda" && <HelpPage signedIn={Boolean(account.session)} />}
         {route === "/favoritos" && <Favorites list={list} works={published} ready={ready} artists={artists} gallery={gallery} artistCards={artistCards}/>}
-        {route === "/pedido" && <Cart list={list} works={published} artists={artists} ready={ready} Image={ArtworkImage}/>}
+        {orderView && <PanelBoundary key={route+":"+account.session?.user.id}>
+          <OrderPanel account={account} view={orderView}/>
+        </PanelBoundary>}
+        {route === "/pedido" && <Cart key={list.owner||"guest"} refreshCatalog={refreshCatalog} list={list} works={published} artists={artists} ready={ready} Image={ArtworkImage}/>}
         {!knownRoute && !catalogLoading && !catalogError && (
           <section className="section wrap">
             <h1 className="page-title">Busquemos otro recorrido.</h1>
